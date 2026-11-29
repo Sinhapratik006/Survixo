@@ -209,13 +209,13 @@ export default function SellerCreatePage() {
         </div>
       </nav>
 
-      <main className="py-8">
+      <main className="py-4 sm:py-8">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-white dark:bg-navy-800/50 rounded-xl p-8 mb-8 shadow-sm">
-            <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-1">
+          <div className="bg-white dark:bg-navy-800/50 rounded-xl p-4 sm:p-8 mb-8 shadow-sm">
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mb-1">
               Create API Key Listing
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300 mb-6">
+            <p className="text-sm text-slate-600 dark:text-slate-300 mb-5 sm:mb-6">
               Your key is encrypted at rest and stays hidden until someone buys it.
             </p>
 
@@ -225,81 +225,7 @@ export default function SellerCreatePage() {
               </div>
             )}
 
-            <form onSubmit={handleCreate} className="space-y-6">
-              <div>
-                <label className={labelCls}>Listing Name</label>
-                <Input
-                  placeholder="e.g. GPT-4 Access Key"
-                  value={name}
-                  onChange={(e) => { nameUserTouched.current = true; setName(e.target.value); }}
-                  required
-                  maxLength={120}
-                />
-              </div>
-
-              <div>
-                <label className={labelCls}>Description</label>
-                <Input
-                  placeholder="Describe the API key access"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  maxLength={1000}
-                />
-              </div>
-
-              <div>
-                <label className={labelCls}>Credit value (USD)</label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  value={creditValue}
-                  onChange={(e) => setCreditValue(e.target.value)}
-                  placeholder="e.g. 100"
-                  required
-                />
-                <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-600">
-                  Face value of the API credits you are selling — we buy them at {CREDIT_BUY_PCT}% and
-                  list them for buyers at {CREDIT_SELL_PCT}%.
-                </p>
-                {creditNum > 0 && (
-                  <div className="mt-2 rounded-lg bg-slate-50 dark:bg-navy-900/60 border border-slate-200 dark:border-navy-700 p-3 text-xs">
-                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                      <span className="flex items-center gap-1">
-                        <Info className="w-3 h-3" /> API credits worth
-                      </span>
-                      <span className="font-medium">${creditNum.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-slate-600 dark:text-slate-300 mt-1">
-                      <span>We buy them at {CREDIT_BUY_PCT}%</span>
-                      <span>${payoutUsd.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-slate-600 dark:text-slate-300 mt-1">
-                      <span>Buyers pay {CREDIT_SELL_PCT}%</span>
-                      <span>${buyerUsd.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-slate-600 dark:text-slate-300 mt-1">
-                      <span>Platform keeps {CREDIT_PLATFORM_MARGIN_PCT}%</span>
-                      <span>${marginUsd.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-emerald-600 dark:text-emerald-400 mt-1 pt-1 border-t border-slate-200 dark:border-navy-700">
-                      <span className="font-medium">You receive per sale</span>
-                      <span className="font-medium">${payoutUsd.toFixed(2)}</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className={labelCls}>Models</label>
-                <Input
-                  placeholder="e.g. gpt-4, gpt-4-turbo, claude-3-opus"
-                  value={models}
-                  onChange={(e) => { modelsUserTouched.current = true; setModels(e.target.value); }}
-                />
-                <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-600">Comma-separated model names</p>
-              </div>
-
+            <form onSubmit={handleCreate} className="space-y-5 sm:space-y-6">
               <div>
                 <label className={labelCls}>Your API Key</label>
                 <div className="relative">
@@ -312,7 +238,7 @@ export default function SellerCreatePage() {
                     maxLength={2000}
                     autoComplete="off"
                     spellCheck={false}
-                    className="block w-full rounded-xl border px-4 py-2.5 pr-11 text-sm font-mono text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-navy-400 bg-white dark:bg-navy-900/40 border-slate-200 dark:border-navy-600 focus:outline-none focus:ring-2 focus:ring-brand-500/60 focus:border-brand-500 transition-all duration-200 hover:border-slate-300 dark:hover:border-navy-500"
+                    className="block w-full min-w-0 rounded-xl border px-3 sm:px-4 py-2.5 pr-11 text-base sm:text-sm font-mono text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-navy-400 bg-white dark:bg-navy-900/40 border-slate-200 dark:border-navy-600 focus:outline-none focus:ring-2 focus:ring-brand-500/60 focus:border-brand-500 transition-all duration-200 hover:border-slate-300 dark:hover:border-navy-500"
                   />
                   <button
                     type="button"
@@ -326,7 +252,7 @@ export default function SellerCreatePage() {
                 </div>
 
                 {maskedPreview && (
-                  <p className="mt-1.5 font-mono text-xs text-slate-600 dark:text-slate-300">
+                  <p className="mt-1.5 font-mono text-xs text-slate-600 dark:text-slate-300 break-all">
                     Buyers will see: {maskedPreview}
                   </p>
                 )}
@@ -364,7 +290,7 @@ export default function SellerCreatePage() {
                 {keyCheck.state === 'fail' && (
                   <p className="mt-2 flex items-start gap-1.5 text-xs text-rose-600 dark:text-rose-400">
                     <XCircle className="w-3.5 h-3.5 shrink-0 mt-px" />
-                    <span>{keyCheck.detail}</span>
+                    <span className="break-words min-w-0">{keyCheck.detail}</span>
                   </p>
                 )}
 
@@ -399,11 +325,85 @@ export default function SellerCreatePage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <Button variant="outline" type="button" onClick={() => router.push('/seller/dashboard')}>
+              <div>
+                <label className={labelCls}>Listing Name</label>
+                <Input
+                  placeholder="e.g. GPT-4 Access Key"
+                  value={name}
+                  onChange={(e) => { nameUserTouched.current = true; setName(e.target.value); }}
+                  required
+                  maxLength={120}
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>Description</label>
+                <Input
+                  placeholder="Describe the API key access"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  maxLength={1000}
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>Credit value (USD)</label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={creditValue}
+                  onChange={(e) => setCreditValue(e.target.value)}
+                  placeholder="e.g. 100"
+                  required
+                />
+                <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-600">
+                  Face value of the API credits you are selling — we buy them at {CREDIT_BUY_PCT}% and
+                  list them for buyers at {CREDIT_SELL_PCT}%.
+                </p>
+                {creditNum > 0 && (
+                  <div className="mt-2 rounded-lg bg-slate-50 dark:bg-navy-900/60 border border-slate-200 dark:border-navy-700 p-3 text-xs space-y-1">
+                    <div className="flex justify-between gap-3 text-slate-600 dark:text-slate-300">
+                      <span className="flex items-center gap-1">
+                        <Info className="w-3 h-3" /> API credits worth
+                      </span>
+                      <span className="font-medium shrink-0">${creditNum.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between gap-3 text-slate-600 dark:text-slate-300">
+                      <span>We buy them at {CREDIT_BUY_PCT}%</span>
+                      <span>${payoutUsd.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between gap-3 text-slate-600 dark:text-slate-300">
+                      <span>Buyers pay {CREDIT_SELL_PCT}%</span>
+                      <span>${buyerUsd.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between gap-3 text-slate-600 dark:text-slate-300">
+                      <span>Platform keeps {CREDIT_PLATFORM_MARGIN_PCT}%</span>
+                      <span>${marginUsd.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between gap-3 text-emerald-600 dark:text-emerald-400 pt-1 border-t border-slate-200 dark:border-navy-700">
+                      <span className="font-medium">You receive per sale</span>
+                      <span className="font-medium">${payoutUsd.toFixed(2)}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className={labelCls}>Models</label>
+                <Input
+                  placeholder="e.g. gpt-4, gpt-4-turbo, claude-3-opus"
+                  value={models}
+                  onChange={(e) => { modelsUserTouched.current = true; setModels(e.target.value); }}
+                />
+                <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-600">Comma-separated model names</p>
+              </div>
+
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-2">
+                <Button variant="outline" type="button" className="w-full sm:w-auto" onClick={() => router.push('/seller/dashboard')}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={loading || keyCheck.state === 'checking'}>
+                <Button type="submit" className="w-full sm:w-auto" disabled={loading || keyCheck.state === 'checking'}>
                   {loading ? 'Creating…' : 'Create Listing'}
                 </Button>
               </div>

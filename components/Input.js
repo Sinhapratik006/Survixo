@@ -16,7 +16,7 @@ export default function Input({ label, helper, error, leftIcon, rightIcon, class
         )}
         <input
           className={cn(
-            'block w-full h-[42px] border px-3 text-sm text-ink placeholder:text-ink-faint',
+            'block w-full min-w-0 h-[42px] border px-3 text-base sm:text-sm text-ink placeholder:text-ink-faint',
             'bg-[#070707] border-line-2',
             'focus:outline-none focus:border-ink-2 transition-colors duration-150',
             leftIcon ? 'pl-10' : '',
