@@ -3,7 +3,7 @@ import { LogoMark } from '../../../components/Logo';
 import { useRouter } from 'next/router';
 import {
   Menu, Sun, Moon, Eye, EyeOff, ShieldCheck, Info,
-  ArrowLeft, Pause, Play, Trash2, KeyRound, Check, Loader2, CheckCircle2, XCircle,
+  ArrowLeft, Pause, Play, Trash2, KeyRound, Check, Loader2, CheckCircle2, XCircle, Lock,
 } from 'lucide-react';
 import Button from '../../../components/Button';
 import Input from '../../../components/Input';
@@ -172,7 +172,6 @@ export default function SellerListingManagePage() {
     setSaving(true);
     try {
       await api.patch(`/api/marketplace/listings/${id}`, {
-        title: title.trim(),
         description: description.trim(),
         creditValueUsd: priceNum,
         models: models.split(',').map((m) => m.trim()).filter(Boolean),
@@ -504,7 +503,16 @@ export default function SellerListingManagePage() {
               <form onSubmit={handleSave} className="space-y-5">
                 <div>
                   <label className={labelCls}>Listing Name</label>
-                  <Input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={120} />
+                  <div
+                    className="flex items-center gap-2 min-h-[42px] rounded-xl border px-3 py-2 text-sm bg-slate-50 dark:bg-navy-900/60 border-slate-200 dark:border-navy-700 text-slate-900 dark:text-white cursor-not-allowed"
+                    aria-readonly="true"
+                  >
+                    <Lock className="w-4 h-4 shrink-0 text-slate-400" />
+                    <span className="min-w-0 break-words font-medium">{title}</span>
+                  </div>
+                  <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-600">
+                    Locked to the provider of this listing's API key.
+                  </p>
                 </div>
                 <div>
                   <label className={labelCls}>Description</label>

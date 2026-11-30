@@ -98,15 +98,12 @@ marketplaceRouter.get('/listings', async (req, res) => {
         id: true, title: true, description: true, priceCents: true, currency: true,
         apiKeyPrefix: true, models: true, buyerCount: true, maxBuyers: true,
         status: true, createdAt: true,
-        sellerOrg: { select: { id: true, name: true, slug: true } },
+        sellerOrg: { select: sellerOrgSelect },
       },
     }),
     prisma.marketplaceListing.count({ where }),
   ]);
 
-  const sellerNames = new Map(
-    listings.map((l) => [l.id, l.sellerOrg?.name || 'Unknown'])
-  );
 
   const hasMore = listings.length > q.limit;
   const data = hasMore ? listings.slice(0, -1) : listings;
@@ -115,10 +112,11 @@ marketplaceRouter.get('/listings', async (req, res) => {
   res.json({
     data: data.map((l) => ({
       ...l,
+      sellerOrg: publicSellerOrg(l.sellerOrg),
       priceUsd: (l.priceCents / 100).toFixed(2),
       creditValueUsd: creditValueUsd(l.priceCents),
       isSoldOut: l.maxBuyers !== null && l.buyerCount >= l.maxBuyers,
-      sellerName: sellerNames.get(l.id) || 'Unknown',
+      sellerName: sellerDisplayName(l.sellerOrg),
     })),
     total,
     nextCursor,
@@ -128,13 +126,15 @@ marketplaceRouter.get('/listings', async (req, res) => {
 marketplaceRouter.get('/listings/:id', async (req, res) => {
   const listing = await prisma.marketplaceListing.findUnique({
     where: { id: String(req.params.id) },
-    include: { sellerOrg: { select: { id: true, name: true, slug: true } } },
+    include: { sellerOrg: { select: sellerOrgSelect } },
   });
   if (!listing) throw notFound('Listing not found');
 
   res.json({
     listing: {
       ...listing,
+      sellerOrg: publicSellerOrg(listing.sellerOrg),
+      sellerName: sellerDisplayName(listing.sellerOrg),
       priceUsd: (listing.priceCents / 100).toFixed(2),
       creditValueUsd: creditValueUsd(listing.priceCents),
       isSoldOut: listing.maxBuyers !== null && listing.buyerCount >= listing.maxBuyers,
@@ -203,9 +203,65 @@ export const optionalBaseUrl = z.preprocess(
     .transform((v) => (v ? v.replace(/\/+$/, '') : undefined)),
 );
 
+/** Known API hosts → provider names, for keys verified against a custom base URL. */
+const PROVIDER_HOSTS: Array<[RegExp, string]> = [
+  [/(^|\.)anthropic\.com$/i, 'Anthropic'],
+  [/(^|\.)openai\.com$/i, 'OpenAI'],
+  [/(^|\.)openrouter\.ai$/i, 'OpenRouter'],
+  [/(^|\.)groq\.com$/i, 'Groq'],
+  [/(^|\.)together\.(xyz|ai)$/i, 'Together'],
+  [/(^|\.)mistral\.ai$/i, 'Mistral'],
+  [/(^|\.)deepseek\.com$/i, 'DeepSeek'],
+  [/(^|\.)x\.ai$/i, 'xAI'],
+  [/(^|\.)nvidia\.com$/i, 'NVIDIA'],
+  [/(^|\.)googleapis\.com$/i, 'Google'],
+];
+
+/**
+ * The listing title is derived from the provider the key actually verified
+ * against (e.g. "Anthropic API Key") — sellers cannot set or change it, so a
+ * listing can never claim to be a different provider than the key behind it.
+ */
+export function listingTitleFor(health: { provider: string | null; baseUrl: string | null }): string {
+  let name = health.provider || '';
+  if (health.baseUrl) {
+    try {
+      const host = new URL(health.baseUrl).hostname;
+      const known = PROVIDER_HOSTS.find(([re]) => re.test(host));
+      if (known) name = known[1];
+    } catch {
+      /* keep the probe name */
+    }
+  }
+  return `${name || 'Custom'} API Key`.slice(0, 120);
+}
+
+/** Seller org → the owner's own name (falls back to the org name). */
+const sellerOrgSelect = {
+  id: true,
+  name: true,
+  slug: true,
+  members: {
+    where: { role: 'OWNER' as const },
+    orderBy: { createdAt: 'asc' as const },
+    take: 1,
+    select: { user: { select: { name: true } } },
+  },
+};
+
+function sellerDisplayName(org: { name: string; members?: Array<{ user: { name: string | null } }> } | null | undefined): string {
+  return org?.members?.[0]?.user?.name?.trim() || org?.name || 'Unknown';
+}
+
+/** Strip the owner lookup before sending the org to clients. */
+function publicSellerOrg(org: { id: string; name: string; slug: string } | null | undefined) {
+  return org ? { id: org.id, name: org.name, slug: org.slug } : org;
+}
+
 const listingSchema = z
   .object({
-    title: z.string().trim().min(1).max(120),
+    // Ignored: the title is set from the verified provider (see listingTitleFor).
+    title: z.string().trim().max(120).optional(),
     description: z.string().trim().max(1000).optional(),
     creditValueUsd: creditValueField.optional(),
     priceUsd: creditValueField.optional(),
@@ -233,7 +289,9 @@ marketplaceRouter.post(
   rateLimit({ name: 'key-verify', windowSeconds: 60, max: 15, key: userKey }),
   async (req, res) => {
     const body = parse(verifyKeySchema, req.body);
-    res.json(await checkListingKey({ apiKey: body.apiKey, baseUrl: body.baseUrl, models: body.models }));
+    const result = await checkListingKey({ apiKey: body.apiKey, baseUrl: body.baseUrl, models: body.models });
+    // The exact (locked) title the listing will get, so the form can preview it.
+    res.json({ ...result, listingTitle: result.ok ? listingTitleFor(result) : null });
   },
 );
 
@@ -250,6 +308,8 @@ marketplaceRouter.post('/listings', requirePermission('seller:manage'), async (r
   const health = await checkListingKey({ apiKey: body.apiKey, baseUrl: body.baseUrl, models: body.models });
   if (!health.ok) throw badRequest(health.detail, undefined, 'invalid_api_key');
 
+  const title = listingTitleFor(health);
+
   // Masked hint only — never expose more than the last 4 characters.
   const apiKeyPrefix = body.apiKey.length > 8 ? `••••${body.apiKey.slice(-4)}` : '••••';
 
@@ -260,7 +320,7 @@ marketplaceRouter.post('/listings', requirePermission('seller:manage'), async (r
     const created = await tx.marketplaceListing.create({
       data: {
         sellerOrgId: orgId,
-        title: body.title,
+        title,
         description: body.description,
         priceCents: amountCents,
         currency: 'usd',
@@ -286,14 +346,14 @@ marketplaceRouter.post('/listings', requirePermission('seller:manage'), async (r
     targetType: 'listing',
     targetId: listing.id,
     ip: clientIp(req),
-    metadata: { title: body.title, creditValueUsd: creditValueUsd(amountCents), priceUsd: (amountCents / 100).toFixed(2) },
+    metadata: { title, creditValueUsd: creditValueUsd(amountCents), priceUsd: (amountCents / 100).toFixed(2) },
   });
 
   await emitEvent({
     orgId,
     type: 'listing.created',
     title: 'Listing created',
-    body: `Your API key listing "${body.title}" is now live on the marketplace`,
+    body: `Your API key listing "${title}" is now live on the marketplace`,
     data: { listingId: listing.id, priceUsd: (amountCents / 100).toFixed(2) },
   });
 
@@ -313,7 +373,8 @@ marketplaceRouter.post('/listings', requirePermission('seller:manage'), async (r
 });
 
 const listingUpdateSchema = z.object({
-  title: z.string().trim().min(1).max(120).optional(),
+  // Ignored: the title is locked to the verified provider (see listingTitleFor).
+  title: z.string().trim().max(120).optional(),
   description: z.string().trim().max(1000).optional(),
   creditValueUsd: creditValueField.optional(),
   priceUsd: creditValueField.optional(),
@@ -338,6 +399,9 @@ marketplaceRouter.patch('/listings/:id', requirePermission('seller:manage'), asy
 
   // A rotated key must pass the same health gate as a brand-new listing,
   // otherwise a seller could swap in garbage after the fact.
+  // A rotated key also re-derives the locked title, so it always names the
+  // provider of the key buyers will actually receive.
+  let rotatedTitle: string | undefined;
   if (body.apiKey !== undefined) {
     const health = await checkListingKey({
       apiKey: body.apiKey,
@@ -345,10 +409,11 @@ marketplaceRouter.patch('/listings/:id', requirePermission('seller:manage'), asy
       models: body.models ?? listing.models,
     });
     if (!health.ok) throw badRequest(health.detail, undefined, 'invalid_api_key');
+    rotatedTitle = listingTitleFor(health);
   }
 
   const updateData: Record<string, unknown> = {};
-  if (body.title !== undefined) updateData.title = body.title;
+  if (rotatedTitle !== undefined) updateData.title = rotatedTitle;
   if (body.description !== undefined) updateData.description = body.description;
   const newCreditValueUsd = body.creditValueUsd ?? body.priceUsd;
   if (newCreditValueUsd !== undefined) updateData.priceCents = buyerPriceCents(Math.round(newCreditValueUsd * 100));
@@ -584,7 +649,7 @@ marketplaceRouter.get('/orders/:id/api-key', async (req, res) => {
           id: true,
           title: true,
           apiKeyPrefix: true,
-          sellerOrg: { select: { name: true } },
+          sellerOrg: { select: sellerOrgSelect },
         },
       },
     },
@@ -601,7 +666,7 @@ marketplaceRouter.get('/orders/:id/api-key', async (req, res) => {
     orderId: order.id,
     listingId: order.listing.id,
     listingTitle: order.listing.title,
-    seller: order.listing.sellerOrg.name,
+    seller: sellerDisplayName(order.listing.sellerOrg),
     apiKeyPrefix: order.listing.apiKeyPrefix,
     apiKey: order.apiKeyDelivered,
     deliveredAt: order.apiKeyDeliveredAt,
@@ -617,7 +682,7 @@ marketplaceRouter.get('/my-listings', async (req, res) => {
     take: 50,
     include: {
       _count: { select: { orders: true } },
-      sellerOrg: { select: { id: true, name: true, slug: true } },
+      sellerOrg: { select: sellerOrgSelect },
     },
   });
   res.json({
@@ -632,7 +697,7 @@ marketplaceRouter.get('/my-listings', async (req, res) => {
       maxBuyers: l.maxBuyers,
       orderCount: l._count.orders,
       createdAt: l.createdAt,
-      sellerName: l.sellerOrg?.name || 'Unknown',
+      sellerName: sellerDisplayName(l.sellerOrg),
     })),
   });
 });

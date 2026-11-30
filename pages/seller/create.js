@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { LogoMark } from '../../components/Logo';
 import Link from 'next/link';
-import { Menu, X, Sun, Moon, Eye, EyeOff, ShieldCheck, Info, Loader2, CheckCircle2, XCircle } from 'lucide-react';
+import { Menu, X, Sun, Moon, Eye, EyeOff, ShieldCheck, Info, Loader2, CheckCircle2, XCircle, Lock } from 'lucide-react';
 import Button from '../../components/Button';
 import Input from '../../components/Input';
 import { api } from '../../lib/api.js';
@@ -26,9 +26,10 @@ export default function SellerCreatePage() {
   const [showApiKey, setShowApiKey] = useState(false);
   const [keyCheck, setKeyCheck] = useState({ state: 'idle' });
   const [autoFilled, setAutoFilled] = useState({ name: false, models: false });
-  // Once a seller manually touches a field we stop auto-filling it, so an
+  const [sellerName, setSellerName] = useState('');
+  // Once a seller manually touches models we stop auto-filling it, so an
   // auto-filled value is never clobbered on the next key verification.
-  const nameUserTouched = useRef(false);
+  // (The listing name is locked: it always comes from the verified provider.)
   const modelsUserTouched = useRef(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -59,7 +60,10 @@ export default function SellerCreatePage() {
         if (cancelled) return;
         // /api/auth/me answers 200 with { user: null } when signed out,
         // so check the payload rather than relying on a thrown error.
-        if (res.data && res.data.user) setCheckingAuth(false);
+        if (res.data && res.data.user) {
+          setSellerName(res.data.user.name || res.data.user.email || '');
+          setCheckingAuth(false);
+        }
         else goToLogin();
       } catch (err) {
         if (cancelled) return;
@@ -100,6 +104,7 @@ export default function SellerCreatePage() {
     }
     let cancelled = false;
     setKeyCheck({ state: 'checking' });
+    setName('');
     setAutoFilled({ name: false, models: false });
     const timer = setTimeout(async () => {
       try {
@@ -115,10 +120,8 @@ export default function SellerCreatePage() {
           if (res.data.ok) {
             const provider = res.data.provider;
             const detectedModels = res.data.models || [];
-            if (!nameUserTouched.current && !name.trim() && provider) {
-              setName(`${provider} API Key`);
-              setAutoFilled((prev) => ({ ...prev, name: true }));
-            }
+            // Locked name: always the provider the key verified against.
+            setName(res.data.listingTitle || `${provider || 'Custom'} API Key`);
             if (!modelsUserTouched.current && !models.trim() && detectedModels.length) {
               setModels(detectedModels.join(', '));
               setAutoFilled((prev) => ({ ...prev, models: true }));
@@ -272,7 +275,7 @@ export default function SellerCreatePage() {
                         {keyCheck.modelCount ? `, ${keyCheck.modelCount} model(s) available` : ''}.
                       </span>
                     </p>
-                    {(autoFilled.name || autoFilled.models) && (
+                    {autoFilled.models && (
                       <p className="mt-1 flex items-start gap-1.5 text-xs text-blue-600 dark:text-blue-400">
                         <Info className="w-3.5 h-3.5 shrink-0 mt-px" />
                         <span>
@@ -327,13 +330,32 @@ export default function SellerCreatePage() {
 
               <div>
                 <label className={labelCls}>Listing Name</label>
-                <Input
-                  placeholder="e.g. GPT-4 Access Key"
-                  value={name}
-                  onChange={(e) => { nameUserTouched.current = true; setName(e.target.value); }}
-                  required
-                  maxLength={120}
-                />
+                <div
+                  className="flex items-center gap-2 min-h-[42px] rounded-xl border px-3 py-2 text-sm bg-slate-50 dark:bg-navy-900/60 border-slate-200 dark:border-navy-700 text-slate-900 dark:text-white cursor-not-allowed"
+                  aria-readonly="true"
+                >
+                  <Lock className="w-4 h-4 shrink-0 text-slate-400" />
+                  <span className={`min-w-0 break-words ${name ? 'font-medium' : 'text-slate-400 dark:text-navy-400'}`}>
+                    {name || 'Set automatically once your key is verified'}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-600">
+                  Locked to the provider your key belongs to, so buyers always know what they get.
+                </p>
+              </div>
+
+              <div>
+                <label className={labelCls}>Seller</label>
+                <div
+                  className="flex items-center gap-2 min-h-[42px] rounded-xl border px-3 py-2 text-sm bg-slate-50 dark:bg-navy-900/60 border-slate-200 dark:border-navy-700 text-slate-900 dark:text-white cursor-not-allowed"
+                  aria-readonly="true"
+                >
+                  <Lock className="w-4 h-4 shrink-0 text-slate-400" />
+                  <span className="min-w-0 break-words font-medium">{sellerName || 'Your account name'}</span>
+                </div>
+                <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-600">
+                  Shown on the listing from your account and can't be changed here.
+                </p>
               </div>
 
               <div>
@@ -403,7 +425,7 @@ export default function SellerCreatePage() {
                 <Button variant="outline" type="button" className="w-full sm:w-auto" onClick={() => router.push('/seller/dashboard')}>
                   Cancel
                 </Button>
-                <Button type="submit" className="w-full sm:w-auto" disabled={loading || keyCheck.state === 'checking'}>
+                <Button type="submit" className="w-full sm:w-auto" disabled={loading || keyCheck.state !== 'ok'}>
                   {loading ? 'Creating…' : 'Create Listing'}
                 </Button>
               </div>
