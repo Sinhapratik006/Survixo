@@ -6,9 +6,10 @@ import Button from '../components/Button';
 import Input from '../components/Input';
 import { Mail, Lock, ArrowRight } from 'lucide-react';
 import { api } from '../lib/api.js';
+import ClerkAuth, { clerkEnabled } from '../components/ClerkAuth';
 import GoogleSignIn, { googleErrorMessage } from '../components/GoogleSignIn';
 
-export default function LoginPage() {
+function PasswordLoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -103,4 +104,25 @@ export default function LoginPage() {
       </div>
     </div>
   );
+}
+
+function ClerkLoginPage() {
+  const router = useRouter();
+  return (
+    <div className="min-h-screen flex items-center justify-center px-4 py-12">
+      <div className="max-w-md w-full">
+        <div className="text-center mb-8">
+          <div className="flex justify-center mb-5"><LogoMark size={56} /></div>
+          <h2 className="text-2xl font-bold text-white mb-2">Welcome back</h2>
+          <p className="text-slate-300">Sign in to your ApiTradeX account</p>
+        </div>
+        <ClerkAuth mode="signIn" next={router.query.next} />
+      </div>
+    </div>
+  );
+}
+
+/** Clerk handles sign-in when its publishable key is configured; otherwise the built-in form. */
+export default function LoginPage() {
+  return clerkEnabled ? <ClerkLoginPage /> : <PasswordLoginPage />;
 }
