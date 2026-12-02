@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { clerkSignOut } from './ClerkAuth.js';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Button from './Button';
@@ -48,7 +47,6 @@ export default function Navbar() {
     try {
       await api.post('/api/auth/logout');
     } catch {}
-    await clerkSignOut();
     setAuthed(false);
     window.location.href = '/';
   };
