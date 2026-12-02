@@ -27,10 +27,9 @@ export default function BuyerMarketplacePage() {
   const [copiedId, setCopiedId] = useState(null);
   const [buyBusy, setBuyBusy] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  // USDC/USDT payment modal state
-  const [paymentModal, setPaymentModal] = useState(null); // { orderId, walletAddress, token, network, amountUsd, expiresAt }
-  const [txHash, setTxHash] = useState('');
-  const [confirmBusy, setConfirmBusy] = useState(null);
+  // Result of returning from Dodo checkout (?order=<id>):
+  // { state: 'checking' | 'paid' | 'failed' | 'refunded' | 'pending', title }
+  const [checkoutResult, setCheckoutResult] = useState(null);
 
   // Require a session — signed-out visitors go to /login and come back here,
   // instead of seeing an empty marketplace.
@@ -94,55 +93,67 @@ export default function BuyerMarketplacePage() {
     return () => { cancelled = true; };
   }, [checkingAuth]);
 
+  const refreshOrders = async () => {
+    try {
+      const res = await api.get('/api/marketplace/orders');
+      setOrders(res.data.data || []);
+    } catch {
+      /* keep what we have */
+    }
+  };
+
+  // Buy → server creates the order + Dodo checkout → redirect to Dodo.
   const handleBuy = async (listingId) => {
     setBuyBusy(listingId);
     try {
-      const idempotencyKey =
-        typeof crypto !== 'undefined' && crypto.randomUUID
-          ? crypto.randomUUID()
-          : 'idem-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-      const res = await api.post('/api/marketplace/payment', {
-        listingId,
-        idempotencyKey,
-        token: 'USDC',
-      });
-      const data = res.data;
-      setPaymentModal({
-        orderId: data.orderId,
-        paymentReference: data.paymentReference,
-        walletAddress: data.walletAddress,
-        token: data.token,
-        network: data.network,
-        amountUsd: data.amountUsd,
-        expiresAt: data.expiresAt,
-      });
-      setTxHash('');
+      const res = await api.post('/api/marketplace/checkout', { listingId });
+      window.location.href = res.data.checkoutUrl;
     } catch (err) {
-      alert(err.message || 'Could not start payment');
+      alert(err.message || 'Could not start checkout');
       setBuyBusy(null);
     }
   };
 
-  const handleConfirmPayment = async () => {
-    if (!paymentModal || !txHash) return;
-    setConfirmBusy(paymentModal.orderId);
-    try {
-      await api.post('/api/marketplace/payment/confirm', {
-        orderId: paymentModal.orderId,
-        txHash,
-      });
-      setPaymentModal(null);
-      setTxHash('');
-      setBuyBusy(null);
-      setConfirmBusy(null);
-      // Refresh orders so the new PAID order shows up
-      const res = await api.get('/api/marketplace/orders');
-      setOrders(res.data.data || []);
-    } catch (err) {
-      alert(err.message || 'Could not confirm payment');
-      setConfirmBusy(null);
-    }
-  };
+  // Back from Dodo with ?order=<id>: ask the server to confirm with Dodo
+  // (it never trusts the redirect itself) and poll briefly until settled.
+  useEffect(() => {
+    if (!router.isReady || checkingAuth) return;
+    const orderId = typeof router.query.order === 'string' ? router.query.order : null;
+    if (!orderId) return;
+    let cancelled = false;
+    setCheckoutResult({ state: 'checking' });
+    (async () => {
+      for (let attempt = 0; attempt < 12 && !cancelled; attempt++) {
+        try {
+          const { data } = await api.post(`/api/marketplace/orders/${encodeURIComponent(orderId)}/sync`, {});
+          if (cancelled) return;
+          const title = data.listingTitle;
+          if (data.status === 'PAID') {
+            setCheckoutResult({ state: 'paid', title });
+            refreshOrders();
+            break;
+          }
+          if (data.status === 'FAILED' || data.status === 'CANCELLED') {
+            setCheckoutResult({ state: 'failed', title });
+            break;
+          }
+          if (data.status === 'REFUNDED') {
+            setCheckoutResult({ state: 'refunded', title });
+            break;
+          }
+        } catch (err) {
+          if (err.status === 404) {
+            setCheckoutResult({ state: 'failed' });
+            break;
+          }
+        }
+        if (attempt === 11) setCheckoutResult({ state: 'pending' });
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+      if (!cancelled) router.replace('/buyer/marketplace', undefined, { shallow: true });
+    })();
+    return () => { cancelled = true; };
+  }, [router.isReady, checkingAuth, router.query.order]);
 
   // Reveals the full key for a PAID order. The server only returns it when the
   // caller owns the order and its status is PAID.
@@ -394,78 +405,47 @@ export default function BuyerMarketplacePage() {
         </div>
       </div>
 
-      {paymentModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setPaymentModal(null)} />
-          <div className="relative bg-white dark:bg-navy-800 rounded-xl p-6 md:p-8 w-full max-w-md mx-4 shadow-xl">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="w-8 h-8 rounded-full bg-brand-500 flex items-center justify-center text-white">
-                {paymentModal.token === 'USDC' ? '🟢' : '🟡'}
+      {checkoutResult && (
+        <div className="fixed z-50 top-20 inset-x-4 sm:inset-x-auto sm:right-6 sm:w-full sm:max-w-sm" role="status" aria-live="polite">
+          <div
+            className={cn(
+              'rounded-xl border p-4 shadow-lg bg-white dark:bg-navy-800 text-sm',
+              checkoutResult.state === 'paid' && 'border-emerald-300 dark:border-emerald-700',
+              (checkoutResult.state === 'failed' || checkoutResult.state === 'refunded') && 'border-rose-300 dark:border-rose-800',
+              (checkoutResult.state === 'checking' || checkoutResult.state === 'pending') && 'border-slate-200 dark:border-navy-700',
+            )}
+          >
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-slate-900 dark:text-white">
+                  {checkoutResult.state === 'checking' && 'Confirming your payment…'}
+                  {checkoutResult.state === 'paid' && 'Payment successful'}
+                  {checkoutResult.state === 'failed' && 'Payment not completed'}
+                  {checkoutResult.state === 'refunded' && 'Payment refunded'}
+                  {checkoutResult.state === 'pending' && 'Payment still processing'}
+                </p>
+                <p className="mt-1 text-slate-600 dark:text-slate-300 break-words">
+                  {checkoutResult.state === 'checking' && 'Checking with Dodo Payments. This usually takes a few seconds.'}
+                  {checkoutResult.state === 'paid' &&
+                    `${checkoutResult.title ? `“${checkoutResult.title}” is yours. ` : ''}Reveal the key under My purchases.`}
+                  {checkoutResult.state === 'failed' && 'You were not charged. You can try again any time.'}
+                  {checkoutResult.state === 'refunded' &&
+                    'The listing was no longer available, so your payment was refunded automatically.'}
+                  {checkoutResult.state === 'pending' &&
+                    'Your key will appear under My purchases as soon as Dodo confirms the payment.'}
+                </p>
               </div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Send {paymentModal.token}</h2>
+              {checkoutResult.state !== 'checking' && (
+                <button
+                  type="button"
+                  onClick={() => setCheckoutResult(null)}
+                  className="shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  aria-label="Dismiss"
+                >
+                  ×
+                </button>
+              )}
             </div>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mb-6">
-              Send exactly <strong>${paymentModal.amountUsd.toFixed(2)}</strong> to the address below on {paymentModal.network}.
-            </p>
-
-            <div className="space-y-4 mb-6">
-              <div>
-                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Wallet Address</label>
-                <div className="flex gap-2">
-                  <code className="flex-1 break-all text-sm font-mono text-slate-900 dark:text-white bg-slate-50 dark:bg-navy-700/50 px-3 py-2 rounded border border-slate-200 dark:border-navy-700">
-                    {paymentModal.walletAddress}
-                  </code>
-                  <button
-                    onClick={() => navigator.clipboard.writeText(paymentModal.walletAddress).then(() => setCopiedId('addr'))}
-                    className="p-2 text-slate-400 hover:text-brand-500 dark:hover:text-brand-400"
-                  >
-                    <Copy className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Network</label>
-                <span className="text-sm text-slate-700 dark:text-slate-300">{paymentModal.network}</span>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Amount</label>
-                <span className="text-sm font-semibold text-slate-900 dark:text-white">${paymentModal.amountUsd.toFixed(2)} {paymentModal.token}</span>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Transaction Hash</label>
-                <input
-                  type="text"
-                  value={txHash}
-                  onChange={(e) => setTxHash(e.target.value.trim())}
-                  placeholder="Paste the on-chain tx hash after sending"
-                  className="w-full rounded border-slate-300 dark:border-navy-600 px-3 py-2 focus:outline-none focus:border-brand-500 dark:bg-navy-700 text-sm"
-                />
-              </div>
-              <div className="text-xs text-amber-600 dark:text-amber-400">
-                ⏱ Payment window expires at{' '}
-                <span className="font-medium">{new Date(paymentModal.expiresAt).toLocaleTimeString()}</span>
-              </div>
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => setPaymentModal(null)}
-                className="flex-1 px-4 py-2 rounded border border-slate-300 dark:border-navy-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-navy-700/50 text-sm transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleConfirmPayment}
-                disabled={!txHash || confirmBusy === paymentModal.orderId}
-                className="flex-1 px-4 py-2 rounded bg-brand-600 text-white text-sm font-medium hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {confirmBusy === paymentModal.orderId ? 'Confirming…' : 'Confirm Payment'}
-              </button>
-            </div>
-
-            <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
-              After the transaction is confirmed on-chain, your API key will be delivered to your purchases.
-            </p>
           </div>
         </div>
       )}

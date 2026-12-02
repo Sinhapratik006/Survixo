@@ -1,5 +1,5 @@
 /**
- * Marketplace routes for buying and selling API keys via direct USDC/USDT payments.
+ * Marketplace routes for buying and selling API keys, paid through Dodo Payments.
  *
  * Routes:
  *   GET    /api/marketplace/listings          - Browse active listings (public)
@@ -8,8 +8,9 @@
  *   PATCH  /api/marketplace/listings/:id      - Update a listing (seller)
  *   DELETE /api/marketplace/listings/:id      - Archive a listing (seller)
  *   POST   /api/marketplace/verify-key        - Probe an API key's health (seller)
- *   POST   /api/marketplace/payment           - Create USDC/USDT payment details (buyer)
- *   POST   /api/marketplace/payment/confirm   - Confirm payment with tx hash (buyer/ops)
+ *   POST   /api/marketplace/checkout          - Start a Dodo checkout (buyer)
+ *   POST   /api/marketplace/orders/:id/sync   - Re-check an order with Dodo (buyer)
+ *   POST   /api/marketplace/webhooks/dodo     - Dodo webhook (signature-verified, raw body)
  *   GET    /api/marketplace/orders            - Buyer's orders (authenticated)
  *   GET    /api/marketplace/orders/:id/api-key - Reveal purchased key (buyer, PAID only)
  *   GET    /api/marketplace/my-listings       - Seller's listings (authenticated)
@@ -17,10 +18,10 @@
  *   GET    /api/marketplace/payout-account    - Seller's crypto wallet (authenticated)
  *   POST   /api/marketplace/payout-account    - Set seller's crypto wallet (authenticated)
  *   GET    /api/marketplace/seller-orders     - Seller's orders (authenticated)
- *   GET    /api/marketplace/payment-config    - USDC/USDT payment config (public)
+ *   GET    /api/marketplace/payment-config    - Payment provider status (public)
  */
 
-import { Router, type Request, type NextFunction, type Response } from 'express';
+import express, { Router, type Request, type NextFunction, type Response } from 'express';
 import { z } from 'zod';
 import { PayoutNetwork } from '@prisma/client';
 import { env } from '../config/env.js';
@@ -30,11 +31,14 @@ import { parse } from '../middleware/error.js';
 import { requireOrg, requirePermission } from '../middleware/org.js';
 import { rateLimit, userKey } from '../middleware/rateLimit.js';
 import {
-  createUsdcUsdtPayment,
-  confirmUsdcUsdtPayment,
-  getUsdcUsdtConfig,
-  type PaymentDetails,
-} from '../services/usdcUsdtPayments.js';
+  CheckoutRejected,
+  createDodoCheckout,
+  dodoConfigured,
+  getDodoConfig,
+  handleDodoWebhook,
+  syncDodoOrder,
+  verifyDodoSignature,
+} from '../services/dodoPayments.js';
 import { encryptSecret } from '../security/crypto.js';
 import { logger } from '../lib/logger.js';
 import { audit } from '../services/audit.js';
@@ -143,10 +147,10 @@ marketplaceRouter.get('/listings/:id', async (req, res) => {
   });
 });
 
-// ───────────── USDC/USDT payment config for frontend (public) ─────────────
+// ───────────── Payment provider status for frontend (public) ─────────────
 
 marketplaceRouter.get('/payment-config', async (_req, res) => {
-  res.json(getUsdcUsdtConfig());
+  res.json(getDodoConfig());
 });
 
 // ───────────── Auth + Org required middleware for all routes below ─────────────
@@ -460,7 +464,7 @@ marketplaceRouter.delete('/listings/:id', requirePermission('seller:manage'), as
   // the listing now, a payment could still come in and we'd have no listing
   // to deliver a key from — paid-but-delivered-nothing.
   //
-  // Failed attempts (no payment tx hash was ever provided) and checkouts
+  // Failed attempts (no Dodo checkout was ever created) and checkouts
   // abandoned past the grace window must NOT block: nothing ever expires a
   // PENDING order, so otherwise a single aborted attempt would make the listing
   // permanently undeletable.
@@ -469,7 +473,7 @@ marketplaceRouter.delete('/listings/:id', requirePermission('seller:manage'), as
     where: {
       listingId: listing.id,
       status: 'PENDING',
-      paymentTxHash: { not: null },
+      dodoCheckoutId: { not: null },
       createdAt: { gte: new Date(Date.now() - CHECKOUT_GRACE_MS) },
     },
   });
@@ -528,79 +532,66 @@ marketplaceRouter.delete('/listings/:id', requirePermission('seller:manage'), as
   res.json({ ok: true, deleted: true, archived: false, orderCount: 0 });
 });
 
-// ───────────── Buyer: Create USDC/USDT payment ─────────────
+// ───────────── Buyer: Start a Dodo checkout ─────────────
 
-const paymentSchema = z.object({
+const checkoutSchema = z.object({
   listingId: z.string().min(1),
-  idempotencyKey: z.string().min(1).max(200),
-  token: z.enum(['USDC', 'USDT']).default('USDC'),
 });
 
 marketplaceRouter.post(
-  '/payment',
+  '/checkout',
   requirePermission('inference:use'),
   rateLimit({ name: 'checkout', windowSeconds: 60, max: 10, key: userKey }),
   async (req, res) => {
-    const body = parse(paymentSchema, req.body);
-
-    const walletAddress =
-      body.token === 'USDC' ? env.USDC_WALLET_ADDRESS : env.USDT_WALLET_ADDRESS;
-    if (!walletAddress) {
-      throw new HttpError(
-        503,
-        'payment_not_configured',
-        `Payment wallet address for ${body.token} is not configured on this server.`,
-      );
+    const body = parse(checkoutSchema, req.body);
+    if (!dodoConfigured()) {
+      throw new HttpError(503, 'payment_not_configured', 'Payments are not configured on this server yet.');
     }
-
-    let result: PaymentDetails;
     try {
-      result = await createUsdcUsdtPayment({
+      const result = await createDodoCheckout({
         listingId: body.listingId,
         buyerOrgId: req.org!.id,
-        idempotencyKey: body.idempotencyKey,
+        buyer: { email: req.auth!.user.email, name: req.auth!.user.name },
       });
-    } catch {
-      throw new HttpError(
-        502,
-        'payment_gateway_error',
-        'Failed to create payment details. Check the USDC/USDT wallet configuration on the server.',
-      );
+      res.status(201).json(result);
+    } catch (err) {
+      if (err instanceof CheckoutRejected) throw badRequest(err.message, undefined, 'checkout_rejected');
+      logger.error({ err, listingId: body.listingId }, 'dodo checkout failed');
+      throw new HttpError(502, 'payment_gateway_error', 'Could not start checkout with Dodo Payments. Please try again.');
     }
-
-    res.status(201).json({
-      orderId: result.orderId,
-      paymentReference: result.paymentReference,
-      walletAddress: result.walletAddress,
-      token: result.token,
-      network: result.network,
-      amountUsd: result.amountUsd,
-      amountCents: result.amountCents,
-      expiresAt: result.expiresAt,
-    });
   },
 );
 
-// ───────────── Buyer/Ops: Confirm USDC/USDT payment ─────────────
-
-const confirmPaymentSchema = z.object({
-  orderId: z.string().min(1),
-  txHash: z.string().trim().min(1).max(128),
-});
-
+// Buyer came back from Dodo: confirm with Dodo directly instead of waiting
+// for the webhook. Only the buyer org that owns the order may trigger it.
 marketplaceRouter.post(
-  '/payment/confirm',
-  requirePermission('inference:use'),
-  rateLimit({ name: 'payment-confirm', windowSeconds: 60, max: 20, key: userKey }),
+  '/orders/:id/sync',
+  rateLimit({ name: 'order-sync', windowSeconds: 60, max: 30, key: userKey }),
   async (req, res) => {
-    const body = parse(confirmPaymentSchema, req.body);
-
-    const { orderId, status } = await confirmUsdcUsdtPayment({
-      orderId: body.orderId,
-      txHash: body.txHash,
+    const order = await prisma.order.findFirst({
+      where: { id: String(req.params.id), buyerOrgId: req.org!.id },
+      select: { id: true },
     });
-
-    res.json({ orderId, status });
+    if (!order) throw notFound('Order not found');
+    if (dodoConfigured()) {
+      try {
+        await syncDodoOrder(order.id);
+      } catch (err) {
+        logger.warn({ err, orderId: order.id }, 'dodo order sync failed');
+      }
+    }
+    const fresh = await prisma.order.findUniqueOrThrow({
+      where: { id: order.id },
+      include: { listing: { select: { id: true, title: true } } },
+    });
+    res.json({
+      id: fresh.id,
+      status: fresh.status,
+      listingId: fresh.listing.id,
+      listingTitle: fresh.listing.title,
+      amountUsd: (fresh.amountCents / 100).toFixed(2),
+      apiKeyDelivered: Boolean(fresh.apiKeyDelivered),
+    });
   },
 );
 
@@ -626,11 +617,6 @@ marketplaceRouter.get('/orders', async (req, res) => {
       status: o.status,
       apiKeyDelivered: o.apiKeyDelivered ? 'delivered' : null,
       apiKeyDeliveredAt: o.apiKeyDeliveredAt,
-      paymentToken: o.paymentToken,
-      paymentNetwork: o.paymentNetwork,
-      paymentTxHash: o.paymentTxHash,
-      paymentConfirmed: o.paymentConfirmed,
-      cryptoTxHash: o.cryptoTxHash,
       createdAt: o.createdAt,
     })),
   });
@@ -878,13 +864,38 @@ marketplaceRouter.get('/seller-orders', async (req, res) => {
       sellerEarningUsd: (o.sellerEarningCents / 100).toFixed(2),
       status: o.status,
       apiKeyDelivered: o.apiKeyDelivered ? 'delivered' : null,
-      paymentToken: o.paymentToken,
-      paymentNetwork: o.paymentNetwork,
-      paymentTxHash: o.paymentTxHash,
-      paymentConfirmed: o.paymentConfirmed,
       createdAt: o.createdAt,
     })),
   });
 });
 
 // ───────────── End of marketplace routes ─────────────
+
+// ───────────── Dodo webhook (mounted before JSON parsing — needs the raw body) ─────────────
+
+export const dodoWebhookRouter = Router();
+dodoWebhookRouter.post('/', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
+  if (!env.DODO_PAYMENTS_WEBHOOK_KEY) {
+    return res.status(404).json({ error: { code: 'not_found', message: 'Dodo Payments is not enabled' } });
+  }
+  const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+  const ok = verifyDodoSignature(
+    raw,
+    {
+      id: req.get('webhook-id'),
+      timestamp: req.get('webhook-timestamp'),
+      signature: req.get('webhook-signature'),
+    },
+    env.DODO_PAYMENTS_WEBHOOK_KEY,
+  );
+  if (!ok) return res.status(401).json({ error: { code: 'invalid_signature', message: 'Invalid signature' } });
+
+  try {
+    await handleDodoWebhook(JSON.parse(raw));
+    res.json({ received: true });
+  } catch (err) {
+    // 5xx makes Dodo retry; every handler path is idempotent.
+    logger.error({ err, webhookId: req.get('webhook-id') }, 'dodo webhook handling failed');
+    res.status(500).json({ error: { code: 'internal_error', message: 'Webhook handling failed' } });
+  }
+});

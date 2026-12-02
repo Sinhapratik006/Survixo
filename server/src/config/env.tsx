@@ -71,11 +71,13 @@ const schema = z
     RUN_WORKERS: bool(true),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
-    // USDC / USDT direct payment configuration for marketplace listings
-    USDC_WALLET_ADDRESS: z.string().optional(),
-    USDT_WALLET_ADDRESS: z.string().optional(),
-    USDC_PAYMENT_NETWORK: z.string().default('ETHEREUM'),
-    USDT_PAYMENT_NETWORK: z.string().default('ETHEREUM'),
+    // Dodo Payments — buyer checkout for marketplace listings.
+    // DODO_PAYMENTS_PRODUCT_ID is a one-time "Pay What You Want" product; each
+    // checkout passes the listing's own price as the amount.
+    DODO_PAYMENTS_BASE_URL: z.string().url().default('https://test.dodopayments.com'),
+    DODO_PAYMENTS_API_KEY: z.string().optional(),
+    DODO_PAYMENTS_WEBHOOK_KEY: z.string().optional(),
+    DODO_PAYMENTS_PRODUCT_ID: z.string().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production') {
@@ -90,6 +92,8 @@ const schema = z
     }
     if (v.BILLING_MODE === 'stripe' && (!v.STRIPE_SECRET_KEY || !v.STRIPE_WEBHOOK_SECRET))
       ctx.addIssue({ code: 'custom', path: ['STRIPE_SECRET_KEY'], message: 'Stripe billing requires STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET' });
+    if (v.DODO_PAYMENTS_API_KEY && (!v.DODO_PAYMENTS_WEBHOOK_KEY || !v.DODO_PAYMENTS_PRODUCT_ID))
+      ctx.addIssue({ code: 'custom', path: ['DODO_PAYMENTS_API_KEY'], message: 'Dodo Payments requires DODO_PAYMENTS_WEBHOOK_KEY and DODO_PAYMENTS_PRODUCT_ID too' });
     if (Boolean(v.GOOGLE_CLIENT_ID) !== Boolean(v.GOOGLE_CLIENT_SECRET))
       ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_ID'], message: 'Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither' });
   });
