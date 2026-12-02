@@ -4,6 +4,8 @@ import { useRouter } from 'next/router';
 import { api } from '../lib/api.js';
 import { isPublicPath } from '../lib/authGate.js';
 import Seo from '../components/Seo.js';
+import { ClerkProvider } from '@clerk/nextjs';
+import { clerkAppearance, clerkEnabled } from '../components/ClerkAuth.js';
 
 function GateSpinner() {
   return (
@@ -50,10 +52,18 @@ export default function MyApp({ Component, pageProps }) {
 
   // <Seo> renders even while the gate spinner shows, so every page's static
   // HTML carries its title/description/robots tags.
-  return (
+  const page = (
     <>
       <Seo jsonLd={Component.jsonLd} />
       {needsGate && authed !== true ? <GateSpinner /> : <Component {...pageProps} />}
     </>
+  );
+  // Clerk provides the sign-in UI; the app's own session cookie stays the source of truth.
+  return clerkEnabled ? (
+    <ClerkProvider {...pageProps} appearance={clerkAppearance}>
+      {page}
+    </ClerkProvider>
+  ) : (
+    page
   );
 }

@@ -49,6 +49,9 @@ const schema = z
     GOOGLE_CLIENT_SECRET: z.string().optional(),
     GOOGLE_REDIRECT_URI: z.string().url().optional(),
 
+    // Clerk sign-in (the browser uses NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY).
+    CLERK_SECRET_KEY: z.string().optional(),
+
     DEMO_MODE: bool(true),
     BILLING_MODE: z.enum(['demo', 'stripe']).default('demo'),
     STRIPE_SECRET_KEY: z.string().optional(),
@@ -117,6 +120,7 @@ export const env = {
       [parsed.data.APP_URL, parsed.data.API_PUBLIC_URL ?? parsed.data.APP_URL, ...parsed.data.EXTRA_ORIGINS].map((u) => new URL(u).origin),
     ),
   ],
+  clerkEnabled: Boolean(parsed.data.CLERK_SECRET_KEY),
   googleEnabled: Boolean(parsed.data.GOOGLE_CLIENT_ID && parsed.data.GOOGLE_CLIENT_SECRET),
   googleRedirectUri:
     parsed.data.GOOGLE_REDIRECT_URI ?? `${parsed.data.APP_URL.replace(/\/$/, '')}/api/auth/google/callback`,

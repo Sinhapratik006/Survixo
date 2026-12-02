@@ -1,13 +1,15 @@
 import Link from 'next/link';
 import { LogoMark } from '../components/Logo';
 import { useState } from 'react';
+import { useRouter } from 'next/router';
 import Button from '../components/Button';
 import Input from '../components/Input';
 import { Mail, Lock, User, ArrowRight } from 'lucide-react';
 import { api } from '../lib/api.js';
+import ClerkAuth, { clerkEnabled } from '../components/ClerkAuth';
 import GoogleSignIn from '../components/GoogleSignIn';
 
-export default function SignupPage() {
+function PasswordSignupPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -105,4 +107,25 @@ export default function SignupPage() {
       </div>
     </div>
   );
+}
+
+function ClerkSignupPage() {
+  const router = useRouter();
+  return (
+    <div className="min-h-screen flex items-center justify-center px-4 py-12">
+      <div className="max-w-md w-full">
+        <div className="text-center mb-8">
+          <div className="flex justify-center mb-5"><LogoMark size={56} /></div>
+          <h2 className="text-2xl font-bold text-white mb-2">Create your account</h2>
+          <p className="text-slate-300">Start building with ApiTradeX today</p>
+        </div>
+        <ClerkAuth mode="signUp" next={router.query.next} />
+      </div>
+    </div>
+  );
+}
+
+/** Clerk handles sign-in when its publishable key is configured; otherwise the built-in form. */
+export default function SignupPage() {
+  return clerkEnabled ? <ClerkSignupPage /> : <PasswordSignupPage />;
 }

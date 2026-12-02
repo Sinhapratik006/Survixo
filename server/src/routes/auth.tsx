@@ -9,6 +9,7 @@ import { permissionsFor } from '../middleware/org.js';
 import { getDummyHash, hashPassword, verifyPassword } from '../security/password.js';
 import { createSession, clearSessionCookies, clientIp } from '../services/sessions.js';
 import { createUserWithWorkspace, normalizeEmail } from '../services/users.js';
+import { getClerkGateway, resolveClerkUser } from '../services/clerk.js';
 import { OAUTH_COOKIE, beginGoogleFlow, decodeState, getGoogleGateway, resolveGoogleUser } from '../services/google.js';
 import { audit } from '../services/audit.js';
 import { safeEqual } from '../security/crypto.js';
@@ -38,7 +39,7 @@ const loginEmail = (req: { body?: { email?: unknown } }) =>
 const loginGuard = loginThrottle(loginEmail);
 
 authRouter.get('/providers', (_req, res) => {
-  res.json({ password: true, google: env.googleEnabled });
+  res.json({ password: true, google: env.googleEnabled, clerk: env.clerkEnabled });
 });
 
 authRouter.get('/me', async (req, res) => {
@@ -94,6 +95,22 @@ authRouter.post('/login', authLimiter, authHourlyLimiter, loginGuard, async (req
 authRouter.post('/logout', async (req, res) => {
   if (req.auth) await prisma.session.deleteMany({ where: { id: req.auth.sessionId } });
   clearSessionCookies(res);
+  res.json({ ok: true });
+});
+
+// ───────────── Clerk: exchange a Clerk session token for an app session ─────────────
+
+const clerkSchema = z.object({ token: z.string().min(20).max(8192) });
+
+authRouter.post('/clerk', authLimiter, authHourlyLimiter, async (req, res) => {
+  if (!env.clerkEnabled) throw new HttpError(503, 'clerk_not_configured', 'Clerk sign-in is not set up on this server.');
+  const { token } = parse(clerkSchema, req.body);
+  const identity = await getClerkGateway().verify(token);
+  const userId = await resolveClerkUser(identity, { ip: clientIp(req) });
+  // Fresh session on every sign-in (prevents fixation).
+  if (req.auth) await prisma.session.deleteMany({ where: { id: req.auth.sessionId } });
+  await createSession(res, req, userId);
+  await audit({ actorUserId: userId, action: 'auth.login.clerk', ip: clientIp(req) });
   res.json({ ok: true });
 });
 
