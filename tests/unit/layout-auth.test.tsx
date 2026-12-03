@@ -12,7 +12,7 @@ describe('public navigation', () => {
     mockApi({ '/api/auth/me': SIGNED_OUT, '/api/config/public': PUBLIC_CONFIG });
     renderPage(<Navbar />);
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    for (const label of ['Models', 'How it works', 'Analytics', 'Documentation', 'Pricing']) expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
+    for (const label of ['Models', 'How it works', 'Documentation', 'Pricing']) expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: /start building/i })).toHaveAttribute('href', '/signup');
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
   });

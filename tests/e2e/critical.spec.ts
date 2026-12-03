@@ -35,7 +35,7 @@ test.describe('public site', () => {
   });
 
   test('every public route renders without errors', async ({ page }) => {
-    for (const path of ['/calculator', '/docs', '/docs/quickstart', '/analytics', '/community', '/pricing', '/status', '/support', '/legal/privacy', '/legal/terms', '/models/llama-3.1-8b-instruct', '/does-not-exist']) {
+    for (const path of ['/docs', '/docs/quickstart', '/community', '/pricing', '/status', '/support', '/legal/privacy', '/legal/terms', '/models/llama-3.1-8b-instruct', '/does-not-exist']) {
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
       await page.goto(path);

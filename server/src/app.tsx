@@ -19,6 +19,7 @@ import { dashboardRouter, usageRouter } from './routes/usage.js';
 import { billingRouter, stripeWebhookRouter } from './routes/billing.js';
 import { routingRouter } from './routes/routing.js';
 import { playgroundRouter } from './routes/playground.js';
+import { byokRouter } from './routes/byok.js';
 import { sellersRouter } from './routes/sellers.js';
 import { teamsRouter } from './routes/teams.js';
 import { comparisonsRouter, favoritesRouter, settingsRouter } from './routes/settings.js';
@@ -134,6 +135,7 @@ export function createApp() {
   authed.use('/usage', usageRouter);
   authed.use('/billing', billingRouter);
   authed.use('/routing', routingRouter);
+  authed.use('/playground/byok', byokRouter);
   authed.use('/playground', playgroundRouter);
   authed.use('/sellers', sellersRouter);
   authed.use('/orgs', teamsRouter);

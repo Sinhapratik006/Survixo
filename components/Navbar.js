@@ -11,8 +11,7 @@ const navLinks = [
   { name: 'Marketplace', href: '/marketplace' },
   { name: 'Buyer', href: '/buyer/marketplace' },
   { name: 'Seller', href: '/seller/dashboard' },
-  { name: 'Calculator', href: '/calculator' },
-  { name: 'Analytics', href: '/analytics' },
+  { name: 'Playground', href: '/app/playground' },
   { name: 'Messages', href: '/messages' },
 ];
 

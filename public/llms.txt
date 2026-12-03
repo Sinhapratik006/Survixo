@@ -13,8 +13,6 @@ Key facts:
 - [Home](https://www.apitradex.com/): Overview of the API, the marketplace and selling inference, plus FAQ.
 - [Models and prices](https://www.apitradex.com/models): Every available model with the cheapest live offer and the discount versus provider list price.
 - [Credit marketplace](https://www.apitradex.com/marketplace): Prepaid API credit bundles listed by sellers.
-- [Savings calculator](https://www.apitradex.com/calculator): Estimate monthly savings versus list price for a chosen model.
-- [Market analytics](https://www.apitradex.com/analytics): Aggregate request volume, tokens, realized prices and average savings.
 - [Documentation](https://www.apitradex.com/docs): Quickstart, authentication, routing policies, budget guards, error codes and the seller guide.
 
 ## Optional

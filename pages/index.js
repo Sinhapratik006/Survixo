@@ -238,7 +238,7 @@ export default function HomePage() {
         <span className="w-[7px] h-[7px] bg-brand-500 inline-block shrink-0" />
         <span>Public beta: every new account gets free credits to try any model.</span>
         <Link
-          href="/calculator"
+          href="/models"
           className="hidden md:inline-block font-mono text-xs uppercase tracking-[0.05em] border border-line-2 px-2 py-[3px] hover:text-ink text-ink-2"
         >
           See prices
@@ -562,8 +562,8 @@ export default function HomePage() {
               </ul>
               <div className="mt-6 flex flex-wrap gap-3">
                 <Button onClick={() => router.push('/messages')}>Contact sales →</Button>
-                <Button variant="outline" onClick={() => router.push('/calculator')}>
-                  Estimate cost
+                <Button variant="outline" onClick={() => router.push('/models')}>
+                  See prices
                 </Button>
               </div>
             </div>

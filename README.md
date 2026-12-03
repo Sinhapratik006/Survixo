@@ -185,7 +185,7 @@ The flow is covered by integration tests with a stubbed Google gateway (`server/
   - tenant isolation and RBAC
   - sellers: SSRF blocking, an **OpenAI-compatible adapter against a local mock upstream** (verification, encrypted credentials, mapping verification, validation-before-activation, streaming, upstream errors without leaked internals, recovery probe), payouts
   - signed webhook delivery with retries; the alert center
-- **Frontend unit tests** (`tests/unit`, Vitest + Testing Library): cost-calculator math, model search/filter/compare limit, navigation and mobile menu, route guard, dashboard mobile drawer, login/sign-up validation, the Google button states, formatting.
+- **Frontend unit tests** (`tests/unit`, Vitest + Testing Library): model search/filter/compare limit, navigation and mobile menu, route guard, dashboard mobile drawer, login/sign-up validation, the Google button states, formatting.
 - **E2E** (`tests/e2e`, Playwright): home → models, sign-up → API key shown once → revoke, playground request, protected-route redirect, mobile navigation. Run `npx playwright install chromium` once, with a seeded database.
 
 ```bash
@@ -271,7 +271,7 @@ Responses include `nexovra: { request_id, seller, cost_usd, baseline_cost_usd, e
 ├── src/                       React SPA (Vite + TypeScript + Tailwind)
 │   ├── app/                   App, router (lazy routes), providers, error pages
 │   ├── components/{ui,layout,charts,marketplace}
-│   ├── features/              auth, home, models, calculator, docs, analytics, pricing, community, status,
+│   ├── features/              auth, home, models, docs, pricing, community, status,
 │   │                          legal, dashboard, api-keys, usage, billing, routing, alerts, playground,
 │   │                          sellers, teams, settings
 │   ├── hooks/ lib/ services/ types/ styles/
@@ -280,7 +280,7 @@ Responses include `nexovra: { request_id, seller, cost_usd, baseline_cost_usd, e
 │   │   ├── config/            env validation
 │   │   ├── routes/            auth, public, v1, apiKeys, usage, billing, routing, playground, sellers, teams, settings, alerts, admin
 │   │   ├── middleware/        session, CSRF, org/RBAC, API-key auth, rate limiting, errors
-│   │   ├── services/          inference pipeline, budgets, Google OAuth, catalog, analytics, stats, reliability,
+│   │   ├── services/          inference pipeline, budgets, Google OAuth, catalog, stats, reliability,
 │   │   │                      offer validation & health, events, webhooks, workers, model match, optimizer, benchmark
 │   │   ├── providers/         adapter interface, openai_compatible, demo, registry
 │   │   ├── routing/           engine (pure), candidates, policy, token estimation

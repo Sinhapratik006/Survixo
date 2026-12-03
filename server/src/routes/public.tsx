@@ -10,7 +10,6 @@ import { blendedPrice, getCatalog, type CatalogModel } from '../services/catalog
 import { getOfferMetrics } from '../services/stats.js';
 import { availableAdapters } from '../providers/registry.js';
 import { RELIABILITY_MIN_SAMPLES, RELIABILITY_WINDOW_DAYS } from '../services/reliability.js';
-import { getAnalyticsOverview } from '../services/analytics.js';
 
 export const publicRouter = Router();
 
@@ -138,11 +137,6 @@ publicRouter.get('/benchmarks', async (req, res) => {
     take: 200,
   });
   res.json({ data: results.map((b) => ({ ...b, modelName: b.model.name, model: undefined, costUsd: microsToUsd(b.costMicros), costMicros: undefined })) });
-});
-
-publicRouter.get('/analytics/overview', async (req, res) => {
-  const days = Math.min(90, Math.max(7, Number(req.query.days) || 30));
-  res.json(await getAnalyticsOverview(days));
 });
 
 publicRouter.get('/status', async (_req, res) => {
