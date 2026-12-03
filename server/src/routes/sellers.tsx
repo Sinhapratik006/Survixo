@@ -16,6 +16,7 @@ import { requestPayout } from '../billing/ledger.js';
 import { audit } from '../services/audit.js';
 import { emitEvent } from '../services/events.js';
 import { clientIp } from '../services/sessions.js';
+import { messageAllAdmins } from '../services/adminNotify.js';
 
 export const sellersRouter = Router();
 sellersRouter.use(requireOrg());
@@ -398,11 +399,57 @@ sellersRouter.get('/payouts', requirePermission('seller:view'), async (req, res)
 
 const payoutSchema = z.object({ amountUsd: z.number().min(25, 'The minimum payout is $25.00').max(1_000_000), destination: z.string().trim().max(200).optional(), email: z.string().email().optional(), name: z.string().optional() });
 
+/** Every admin gets the payout request in their /admin/messages inbox, from the seller. */
+async function notifyAdminsOfPayout(
+  req: Request,
+  payoutId: string,
+  amountUsd: number,
+  name: string | null,
+  email: string | null,
+  destination: string | null,
+) {
+  const user = req.auth!.user;
+  const [org, wallet] = await Promise.all([
+    prisma.organization.findUnique({ where: { id: req.org!.id }, select: { name: true } }),
+    prisma.cryptoPayoutAccount.findUnique({
+      where: { orgId: req.org!.id },
+      select: { walletAddress: true, network: true, isVerified: true },
+    }),
+  ]).catch(() => [null, null] as const);
+  const lines = [
+    `Payout request: $${amountUsd.toFixed(2)}`,
+    `Seller: ${name || user.name || '(no name)'} <${email || user.email}>`,
+    `Organization: ${org?.name ?? req.org!.id}`,
+    wallet
+      ? `Payout wallet: ${wallet.network} ${wallet.walletAddress} (${wallet.isVerified ? 'verified' : 'NOT verified'})`
+      : 'Payout wallet: none set',
+    ...(destination ? [`Destination given: ${destination}`] : []),
+    `Payout ID: ${payoutId}`,
+  ];
+  await messageAllAdmins(user.id, lines.join('\n'));
+}
+
 sellersRouter.post('/payouts', requirePermission('seller:manage'), rateLimit({ name: 'payout', windowSeconds: 3600, max: 5, key: userKey }), async (req, res) => {
   const body = parse(payoutSchema, req.body);
-  const payout = await requestPayout(req.org!.id, usdToMicros(body.amountUsd), body.destination ?? null, req.auth!.user.id, body.email, body.name);
+  const user = req.auth!.user;
+  // Record who is paid and where on the payout row itself: the requesting
+  // user's name / email unless they gave others, and the org's payout wallet.
+  const wallet = await prisma.cryptoPayoutAccount.findUnique({
+    where: { orgId: req.org!.id },
+    select: { walletAddress: true, network: true },
+  });
+  const payout = await requestPayout(
+    req.org!.id,
+    usdToMicros(body.amountUsd),
+    body.destination ?? null,
+    user.id,
+    body.email || user.email,
+    body.name?.trim() || user.name,
+    wallet ? { address: wallet.walletAddress, network: wallet.network } : null,
+  );
   if (!payout) throw badRequest('Insufficient seller balance for this payout', undefined, 'insufficient_seller_balance');
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'seller.payout.requested', targetType: 'payout', targetId: payout.id, ip: clientIp(req), metadata: { amountUsd: body.amountUsd } });
   await emitEvent({ orgId: req.org!.id, type: 'payout.updated', title: `Payout of $${body.amountUsd.toFixed(2)} requested`, body: 'The payout is awaiting processing.', data: { payout_id: payout.id, status: payout.status, amount_usd: body.amountUsd } });
+  await notifyAdminsOfPayout(req, payout.id, body.amountUsd, payout.name ?? null, payout.email ?? null, payout.destination ?? null);
   res.status(201).json({ payout: { id: payout.id, amountUsd: microsToUsd(payout.amountMicros), status: payout.status, createdAt: payout.createdAt, email: payout.email, name: payout.name } });
 });

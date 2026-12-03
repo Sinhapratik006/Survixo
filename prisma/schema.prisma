@@ -39,13 +39,14 @@ model User {
   accounts       OAuthAccount[]
   sessions       Session[]
   memberships    Membership[]
-  apiKeysCreated ApiKey[]   @relation("ApiKeyCreator")
+  apiKeysCreated ApiKey[]          @relation("ApiKeyCreator")
   favorites      Favorite[]
   comparisons    SavedComparison[]
   auditLogs      AuditLog[]
   arenaSessions  ArenaSession[]
-  sentMessages   Message[]     @relation("MessageSender")
-  conversations  Conversation[] @relation("ConversationParticipants")
+  sentMessages   Message[]         @relation("MessageSender")
+  conversations  Conversation[]    @relation("ConversationParticipants")
+  purchases      Purchase[]
 }
 
 model OAuthAccount {
@@ -96,18 +97,18 @@ enum PromptRetention {
 }
 
 model Organization {
-  id                   String          @id @default(cuid())
-  name                 String
-  slug                 String          @unique
-  personal             Boolean         @default(false)
-  balanceMicros        BigInt          @default(0)
-  heldMicros           BigInt          @default(0)
-  sellerBalanceMicros  BigInt          @default(0)
-  promptRetention      PromptRetention @default(NONE)
-  requestLogRetentionDays Int          @default(90)
-  isDemo               Boolean         @default(false)
-  createdAt            DateTime        @default(now())
-  updatedAt            DateTime        @updatedAt
+  id                      String          @id @default(cuid())
+  name                    String
+  slug                    String          @unique
+  personal                Boolean         @default(false)
+  balanceMicros           BigInt          @default(0)
+  heldMicros              BigInt          @default(0)
+  sellerBalanceMicros     BigInt          @default(0)
+  promptRetention         PromptRetention @default(NONE)
+  requestLogRetentionDays Int             @default(90)
+  isDemo                  Boolean         @default(false)
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
 
   members          Membership[]
   projects         Project[]
@@ -169,22 +170,22 @@ model Project {
 }
 
 model ApiKey {
-  id              String    @id @default(cuid())
-  orgId           String
-  projectId       String?
-  createdById     String?
-  name            String
-  prefix          String
-  last4           String
-  keyHash         String    @unique
+  id               String    @id @default(cuid())
+  orgId            String
+  projectId        String?
+  createdById      String?
+  name             String
+  prefix           String
+  last4            String
+  keyHash          String    @unique
   spendLimitMicros BigInt?
-  spentMicros     BigInt    @default(0)
-  rpmLimit        Int?
-  expiresAt       DateTime?
-  revokedAt       DateTime?
-  lastUsedAt      DateTime?
-  rotatedFromId   String?
-  createdAt       DateTime  @default(now())
+  spentMicros      BigInt    @default(0)
+  rpmLimit         Int?
+  expiresAt        DateTime?
+  revokedAt        DateTime?
+  lastUsedAt       DateTime?
+  rotatedFromId    String?
+  createdAt        DateTime  @default(now())
 
   org       Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
   project   Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
@@ -208,24 +209,24 @@ model Provider {
 }
 
 model Model {
-  id                   String    @id
-  name                 String
-  providerId           String
-  description          String?
-  family               String?
-  contextWindow        Int?
-  maxOutputTokens      Int?
-  inputModalities      String[]
-  outputModalities     String[]
-  apiSupported         Boolean   @default(true)
-  baselineInputPrice   Int?
-  baselineOutputPrice  Int?
-  baselinePriceSource  String?
-  baselinePriceIsDemo  Boolean   @default(true)
-  isDemo               Boolean   @default(true)
-  aliases              String[]
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  id                  String   @id
+  name                String
+  providerId          String
+  description         String?
+  family              String?
+  contextWindow       Int?
+  maxOutputTokens     Int?
+  inputModalities     String[]
+  outputModalities    String[]
+  apiSupported        Boolean  @default(true)
+  baselineInputPrice  Int?
+  baselineOutputPrice Int?
+  baselinePriceSource String?
+  baselinePriceIsDemo Boolean  @default(true)
+  isDemo              Boolean  @default(true)
+  aliases             String[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   provider     Provider           @relation(fields: [providerId], references: [id])
   capabilities ModelCapability[]
@@ -275,25 +276,25 @@ model SellerEndpoint {
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
-  org         Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  credential  ProviderCredential?
-  offers      Offer[]
+  org        Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  credential ProviderCredential?
+  offers     Offer[]
 
   @@index([orgId])
 }
 
 // Envelope-encrypted provider secret. Plaintext never touches this table.
 model ProviderCredential {
-  id          String   @id @default(cuid())
-  endpointId  String   @unique
-  ciphertext  String
-  iv          String
-  authTag     String
-  wrappedKey  String
-  keyVersion  Int      @default(1)
-  hint        String
-  createdAt   DateTime @default(now())
-  rotatedAt   DateTime?
+  id         String    @id @default(cuid())
+  endpointId String    @unique
+  ciphertext String
+  iv         String
+  authTag    String
+  wrappedKey String
+  keyVersion Int       @default(1)
+  hint       String
+  createdAt  DateTime  @default(now())
+  rotatedAt  DateTime?
 
   endpoint SellerEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
 }
@@ -387,29 +388,29 @@ enum RoutingMode {
 }
 
 model RoutingPolicy {
-  id                 String      @id @default(cuid())
-  orgId              String
-  name               String
-  mode               RoutingMode @default(LOWEST_COST)
-  isDefault          Boolean     @default(false)
-  maxInputPrice      Int?
-  maxOutputPrice     Int?
-  minDiscountPct     Int?
-  maxLatencyMs       Int?
-  minReliability     Int?
-  minQualityScore    Float?
-  allowedProviders   String[]
-  blockedProviders   String[]
-  preferredSellers   String[]
-  allowDemoOffers    Boolean     @default(true)
-  maxRetries         Int         @default(2)
-  timeoutMs          Int         @default(30000)
-  weightPrice        Float       @default(0.5)
-  weightLatency      Float       @default(0.2)
-  weightQuality      Float       @default(0.2)
-  weightReliability  Float       @default(0.1)
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
+  id                String      @id @default(cuid())
+  orgId             String
+  name              String
+  mode              RoutingMode @default(LOWEST_COST)
+  isDefault         Boolean     @default(false)
+  maxInputPrice     Int?
+  maxOutputPrice    Int?
+  minDiscountPct    Int?
+  maxLatencyMs      Int?
+  minReliability    Int?
+  minQualityScore   Float?
+  allowedProviders  String[]
+  blockedProviders  String[]
+  preferredSellers  String[]
+  allowDemoOffers   Boolean     @default(true)
+  maxRetries        Int         @default(2)
+  timeoutMs         Int         @default(30000)
+  weightPrice       Float       @default(0.5)
+  weightLatency     Float       @default(0.2)
+  weightQuality     Float       @default(0.2)
+  weightReliability Float       @default(0.1)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
   org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   projects Project[]
@@ -435,49 +436,49 @@ enum RequestSource {
 }
 
 model InferenceRequest {
-  id                 String        @id
-  orgId              String
-  apiKeyId           String?
-  userId             String?
-  projectId          String?
-  requestedModel     String
-  modelId            String?
-  offerId            String?
-  sellerOrgId        String?
-  routingMode        RoutingMode?
-  routingTrace       Json?
-  status             RequestStatus @default(IN_PROGRESS)
-  errorCode          String?
-  errorMessage       String?
-  httpStatus         Int?
-  stream             Boolean       @default(false)
-  inputTokens        Int           @default(0)
-  outputTokens       Int           @default(0)
-  usageEstimated     Boolean       @default(false)
-  holdMicros         BigInt        @default(0)
-  costMicros         BigInt        @default(0)
-  baselineCostMicros BigInt?
-  sellerEarningMicros BigInt       @default(0)
-  platformFeeMicros  BigInt        @default(0)
-  latencyMs          Int?
-  ttftMs             Int?
-  retryCount         Int           @default(0)
-  idempotencyKey     String?
-  taskId             String?
-  source             RequestSource @default(API)
-  isDemo             Boolean       @default(false)
-  payload            Json?
-  payloadExpiresAt   DateTime?
-  createdAt          DateTime      @default(now())
-  completedAt        DateTime?
+  id                  String        @id
+  orgId               String
+  apiKeyId            String?
+  userId              String?
+  projectId           String?
+  requestedModel      String
+  modelId             String?
+  offerId             String?
+  sellerOrgId         String?
+  routingMode         RoutingMode?
+  routingTrace        Json?
+  status              RequestStatus @default(IN_PROGRESS)
+  errorCode           String?
+  errorMessage        String?
+  httpStatus          Int?
+  stream              Boolean       @default(false)
+  inputTokens         Int           @default(0)
+  outputTokens        Int           @default(0)
+  usageEstimated      Boolean       @default(false)
+  holdMicros          BigInt        @default(0)
+  costMicros          BigInt        @default(0)
+  baselineCostMicros  BigInt?
+  sellerEarningMicros BigInt        @default(0)
+  platformFeeMicros   BigInt        @default(0)
+  latencyMs           Int?
+  ttftMs              Int?
+  retryCount          Int           @default(0)
+  idempotencyKey      String?
+  taskId              String?
+  source              RequestSource @default(API)
+  isDemo              Boolean       @default(false)
+  payload             Json?
+  payloadExpiresAt    DateTime?
+  createdAt           DateTime      @default(now())
+  completedAt         DateTime?
 
-  org       Organization     @relation("BuyerRequests", fields: [orgId], references: [id], onDelete: Cascade)
-  sellerOrg Organization?    @relation("SellerRequests", fields: [sellerOrgId], references: [id], onDelete: SetNull)
-  apiKey    ApiKey?          @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
-  project   Project?         @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  model     Model?           @relation(fields: [modelId], references: [id], onDelete: SetNull)
-  offer     Offer?           @relation(fields: [offerId], references: [id], onDelete: SetNull)
-  attempts  RequestAttempt[]
+  org        Organization     @relation("BuyerRequests", fields: [orgId], references: [id], onDelete: Cascade)
+  sellerOrg  Organization?    @relation("SellerRequests", fields: [sellerOrgId], references: [id], onDelete: SetNull)
+  apiKey     ApiKey?          @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  project    Project?         @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  model      Model?           @relation(fields: [modelId], references: [id], onDelete: SetNull)
+  offer      Offer?           @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  attempts   RequestAttempt[]
   arenaEntry ArenaEntry?
 
   @@unique([orgId, idempotencyKey])
@@ -556,18 +557,18 @@ enum LedgerAccount {
 }
 
 model BillingTransaction {
-  id                String            @id @default(cuid())
-  orgId             String
-  type              TransactionType
-  account           LedgerAccount     @default(BUYER)
-  status            TransactionStatus @default(COMPLETED)
-  amountMicros      BigInt
+  id                 String            @id @default(cuid())
+  orgId              String
+  type               TransactionType
+  account            LedgerAccount     @default(BUYER)
+  status             TransactionStatus @default(COMPLETED)
+  amountMicros       BigInt
   balanceAfterMicros BigInt?
-  requestId         String?
-  paymentRef        String?
-  payoutId          String?
-  description       String
-  createdAt         DateTime          @default(now())
+  requestId          String?
+  paymentRef         String?
+  payoutId           String?
+  description        String
+  createdAt          DateTime          @default(now())
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
@@ -577,18 +578,18 @@ model BillingTransaction {
 }
 
 model Budget {
-  id                 String   @id @default(cuid())
-  orgId              String
-  projectId          String?
-  scopeKey           String   @unique
-  dailyLimitMicros   BigInt?
-  monthlyLimitMicros BigInt?
+  id                  String   @id @default(cuid())
+  orgId               String
+  projectId           String?
+  scopeKey            String   @unique
+  dailyLimitMicros    BigInt?
+  monthlyLimitMicros  BigInt?
   maxPerRequestMicros BigInt?
-  maxPerTaskMicros   BigInt?
-  alertThresholds    Int[]    @default([50, 80, 100])
-  hardLimit          Boolean  @default(true)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  maxPerTaskMicros    BigInt?
+  alertThresholds     Int[]    @default([50, 80, 100])
+  hardLimit           Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   org     Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
   project Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -616,20 +617,22 @@ enum PayoutStatus {
 }
 
 model Payout {
-  id               String            @id @default(cuid())
-  orgId            String
-  amountMicros     BigInt
-  status           PayoutStatus     @default(REQUESTED)
-  destination      String?
-  externalRef      String?
-  note             String?
-  email            String?          // Payout recipient email
-  name             String?          // Payout recipient name
-  requestedById    String?          // User who requested this payout
-  createdAt        DateTime         @default(now())
-  processedAt      DateTime?
+  id            String         @id @default(cuid())
+  orgId         String
+  amountMicros  BigInt
+  status        PayoutStatus   @default(REQUESTED)
+  destination   String?
+  externalRef   String?
+  note          String?
+  email         String? // Payout recipient email (the requesting user's, unless they gave another)
+  name          String? // Payout recipient name (the requesting user's, unless they gave another)
+  walletAddress String? // Seller's payout wallet at the time of the request
+  walletNetwork PayoutNetwork?
+  requestedById String? // User who requested this payout
+  createdAt     DateTime       @default(now())
+  processedAt   DateTime?
 
-  org  Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId, createdAt])
 }
@@ -661,66 +664,68 @@ enum PayoutNetwork {
 }
 
 model MarketplaceListing {
-  id            String          @id @default(cuid())
-  sellerOrgId   String
-  title         String
-  description   String?
-  priceCents    Int             // Price in cents (USD), e.g. 500 = $5.00
-  currency      String          @default("usd")
-  apiKeyEncrypted String        // Envelope-encrypted seller API key
-  apiKeyPrefix   String?         // First 8 chars for buyer display
-  models         String[]        @default([])
-  status         ListingStatus @default(DRAFT)
-  isSold         Boolean         @default(false)
-  maxBuyers      Int?            // null = unlimited
-  buyerCount     Int             @default(0)
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  id              String        @id @default(cuid())
+  sellerOrgId     String
+  title           String
+  description     String?
+  priceCents      Int // Price in cents (USD), e.g. 500 = $5.00
+  currency        String        @default("usd")
+  apiKeyEncrypted String // Envelope-encrypted seller API key
+  apiKeyPrefix    String? // First 8 chars for buyer display
+  models          String[]      @default([])
+  status          ListingStatus @default(DRAFT)
+  isSold          Boolean       @default(false)
+  maxBuyers       Int? // null = unlimited
+  buyerCount      Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
   sellerOrg Organization @relation(fields: [sellerOrgId], references: [id], onDelete: Cascade)
   orders    Order[]
+  purchases Purchase[]
 
   @@index([sellerOrgId])
   @@index([status])
 }
 
 model Order {
-  id                String       @id @default(cuid())
-  buyerOrgId        String
-  listingId         String
-  amountCents       Int          // Amount paid in cents
-  currency          String       @default("usd")
-  status            OrderStatus  @default(PENDING)
+  id                 String      @id @default(cuid())
+  buyerOrgId         String
+  listingId          String
+  amountCents        Int // Amount paid in cents
+  currency           String      @default("usd")
+  status             OrderStatus @default(PENDING)
   // "dodo" (card checkout) or "usdc_base" (on-chain USDC, verified by us)
-  paymentMethod     String       @default("dodo")
+  paymentMethod      String      @default("dodo")
   // Dodo Payments checkout
-  dodoCheckoutId    String?      @unique // checkout session id (cks_...)
-  dodoPaymentId     String?      @unique // payment id (pay_...), set once paid
+  dodoCheckoutId     String?     @unique // checkout session id (cks_...)
+  dodoPaymentId      String?     @unique // payment id (pay_...), set once paid
   // On-chain USDC checkout. The amount carries a per-order sub-cent tag so an
   // incoming transfer can be matched to exactly one order.
-  cryptoAmountUnits String?      // exact amount due, token base units (USDC = 6 decimals)
-  cryptoReceiver    String?      // platform wallet the buyer pays (lowercase 0x…)
-  cryptoChainId     Int?
-  cryptoStartBlock  Int?         // transfers before this block can't pay this order
-  cryptoScannedTo   Int?         // last block the background scanner checked
-  cryptoExpiresAt   DateTime?    // quote expiry shown to the buyer
-  onchainTxHash     String?      @unique // the transfer that paid this order
+  cryptoAmountUnits  String? // exact amount due, token base units (USDC = 6 decimals)
+  cryptoReceiver     String? // platform wallet the buyer pays (lowercase 0x…)
+  cryptoChainId      Int?
+  cryptoStartBlock   Int? // transfers before this block can't pay this order
+  cryptoScannedTo    Int? // last block the background scanner checked
+  cryptoExpiresAt    DateTime? // quote expiry shown to the buyer
+  onchainTxHash      String?     @unique // the transfer that paid this order
   // Legacy USDC/USDT fields — no longer written, kept for historical orders
-  paymentNetwork    String?
-  paymentToken      String?
-  paymentTxHash     String?
-  paymentConfirmed  Boolean      @default(false)
+  paymentNetwork     String?
+  paymentToken       String?
+  paymentTxHash      String?
+  paymentConfirmed   Boolean     @default(false)
   paymentConfirmedAt DateTime?
-  apiKeyDelivered   String?      // Decrypted API key delivered to buyer after payment
-  apiKeyDeliveredAt DateTime?
-  cryptoTxHash      String?      // Legacy: kept for backward compatibility
-  platformFeeCents  Int          @default(0)
+  apiKeyDelivered    String? // Decrypted API key delivered to buyer after payment
+  apiKeyDeliveredAt  DateTime?
+  cryptoTxHash       String? // Legacy: kept for backward compatibility
+  platformFeeCents   Int         @default(0)
   sellerEarningCents Int         @default(0)
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
 
-  buyerOrg Organization @relation(fields: [buyerOrgId], references: [id], onDelete: Cascade)
+  buyerOrg Organization       @relation(fields: [buyerOrgId], references: [id], onDelete: Cascade)
   listing  MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  purchase Purchase?
 
   @@index([buyerOrgId])
   @@index([listingId])
@@ -729,18 +734,18 @@ model Order {
 }
 
 model CryptoPayoutAccount {
-  id               String   @id @default(cuid())
-  orgId            String   @unique
-  userId           String?  // Link to the User who owns this payout wallet
-  name             String?  // User's name for display
-  email            String?  // User's email for display
-  walletAddress    String
-  network          PayoutNetwork @default(ETHEREUM)
-  isVerified       Boolean  @default(false)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id            String        @id @default(cuid())
+  orgId         String        @unique
+  userId        String? // Link to the User who owns this payout wallet
+  name          String? // User's name for display
+  email         String? // User's email for display
+  walletAddress String
+  network       PayoutNetwork @default(ETHEREUM)
+  isVerified    Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 
-  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId])
   @@index([userId])
@@ -749,18 +754,18 @@ model CryptoPayoutAccount {
 // ─────────────────────────── Webhooks & alerts ───────────────────────────
 
 model WebhookEndpoint {
-  id              String   @id @default(cuid())
-  orgId           String
-  url             String
-  description     String?
-  events          String[]
-  active          Boolean  @default(true)
+  id               String   @id @default(cuid())
+  orgId            String
+  url              String
+  description      String?
+  events           String[]
+  active           Boolean  @default(true)
   secretCiphertext String
-  secretIv        String
-  secretAuthTag   String
+  secretIv         String
+  secretAuthTag    String
   secretWrappedKey String
-  secretKeyVersion Int     @default(1)
-  createdAt       DateTime @default(now())
+  secretKeyVersion Int      @default(1)
+  createdAt        DateTime @default(now())
 
   org        Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
   deliveries WebhookDelivery[]
@@ -817,19 +822,19 @@ model Conversation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  participants User[] @relation("ConversationParticipants")
-  messages    Message[]
+  participants User[]    @relation("ConversationParticipants")
+  messages     Message[]
 
   @@index([updatedAt])
 }
 
 model Message {
-  id            String   @id @default(cuid())
+  id             String    @id @default(cuid())
   conversationId String
-  senderId      String
-  body          String
-  readAt        DateTime?
-  createdAt     DateTime @default(now())
+  senderId       String
+  body           String
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender       User         @relation("MessageSender", fields: [senderId], references: [id])
@@ -882,13 +887,13 @@ model BenchmarkResult {
 }
 
 model ArenaSession {
-  id         String   @id @default(cuid())
-  orgId      String
-  userId     String
-  promptHash String
+  id          String   @id @default(cuid())
+  orgId       String
+  userId      String
+  promptHash  String
   promptChars Int
-  criteria   String[]
-  createdAt  DateTime @default(now())
+  criteria    String[]
+  createdAt   DateTime @default(now())
 
   org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -948,4 +953,42 @@ model WorkerHeartbeat {
   name      String   @id
   lastRunAt DateTime
   lastError String?
+}
+
+// ─────────────────────── Manual-verification API key purchases ───────────────────────
+// A buyer buys a seller's listing and pays outside the site. They enter the
+// order number from their payment (order_no_user); the team enters the one they
+// see on their side straight into the database (order_no_admin). When the two
+// match the server sets payment_verified, fulfils the linked marketplace Order
+// (which releases the seller's real key and credits the seller) and copies that
+// key here. api_key holds it encrypted (AES-256-GCM envelope, JSON), never
+// plaintext; it is sent to the browser only once key_delivered_at is set.
+// Older purchases made before listings were linked have no listing_id: the team
+// can fill listing_id by hand and the key is delivered on the buyer's next poll.
+model Purchase {
+  id                 String    @id @default(cuid())
+  userId             String    @map("user_id")
+  userName           String?   @map("user_name")
+  userEmail          String    @map("user_email")
+  listingId          String?   @map("listing_id")
+  orderId            String?   @unique @map("order_id")
+  apiKey             String?   @map("api_key")
+  orderNoUser        String?   @map("order_no_user")
+  orderNoAdmin       String?   @map("order_no_admin")
+  paymentVerified    Boolean   @default(false) @map("payment_verified")
+  amountCents        Int       @default(5000) @map("amount_cents")
+  orderNoSubmittedAt DateTime? @map("order_no_submitted_at")
+  verifiedAt         DateTime? @map("verified_at")
+  keyDeliveredAt     DateTime? @map("key_delivered_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  user    User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listing MarketplaceListing? @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  order   Order?              @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([listingId])
+  @@index([paymentVerified])
+  @@map("purchases")
 }

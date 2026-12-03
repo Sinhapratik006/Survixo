@@ -4,6 +4,7 @@ import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import Button from '../../components/Button';
 import Badge from '../../components/ui/badge';
+import SoldKeys from '../../components/SoldKeys';
 import { Trash2 } from 'lucide-react';
 import { cn } from '../../components/lib/cn.js';
 import { api, formatUsd } from '../../lib/api.js';
@@ -112,6 +113,8 @@ export default function SellerDashboard() {
 
       <div className="py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <SoldKeys />
+
           <div className="bg-white dark:bg-navy-800/50 rounded-xl p-6 mb-8 shadow-sm">
             <div className="flex items-center justify-between mb-6">
               <div>

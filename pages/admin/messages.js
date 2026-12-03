@@ -444,7 +444,7 @@ export default function AdminMessages() {
                           }
                         `}
                       >
-                        <p>{msg.body}</p>
+                        <p className="whitespace-pre-wrap break-words">{msg.body}</p>
                         <p className={`text-[10px] mt-1 opacity-70 ${isAdmin ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'}`}>
                           {new Date(msg.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                         </p>

@@ -77,6 +77,12 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     code = 'service_unavailable';
     message = 'The service is temporarily unable to reach the database. Please try again in a moment.';
     logger.error({ err, path: req.path }, 'database unavailable');
+  } else if (err instanceof Prisma.PrismaClientKnownRequestError && (err.code === 'P2021' || err.code === 'P2022')) {
+    // Table/column missing: the code is ahead of the database (a migration hasn't been applied).
+    status = 503;
+    code = 'schema_out_of_date';
+    message = 'This feature is not set up yet: the database is missing a table or column. Run the pending migrations (npm run db:deploy).';
+    logger.error({ err, path: req.path, meta: err.meta }, 'database schema out of date');
   } else {
     logger.error({ err, path: req.path }, 'unhandled error');
   }

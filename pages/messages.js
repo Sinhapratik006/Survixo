@@ -350,7 +350,7 @@ export default function Messages() {
                       }
                     `}
                   >
-                    <p>{msg.body}</p>
+                    <p className="whitespace-pre-wrap break-words">{msg.body}</p>
                     <p className={`text-[10px] mt-1 opacity-70 ${
                       msg.senderId !== myId
                         ? 'text-slate-500 dark:text-slate-400'

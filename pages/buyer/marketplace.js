@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import Navbar from '../../components/Navbar';
@@ -7,9 +7,10 @@ import Button from '../../components/Button';
 import Card from '../../components/Card';
 import Badge from '../../components/ui/badge';
 import CryptoPaymentModal from '../../components/CryptoPaymentModal';
+import ApiKeyPurchases from '../../components/ApiKeyPurchases';
 import { api, formatUsd, formatTokens, formatPct } from '../../lib/api.js';
 import { cn } from '../../components/lib/cn.js';
-import { Eye, EyeOff, Copy, Check, KeyRound, ShoppingBag, CreditCard, Coins, X } from 'lucide-react';
+import { Eye, EyeOff, Copy, Check, KeyRound, ShoppingBag, CreditCard, Coins, Receipt, X } from 'lucide-react';
 
 export default function BuyerMarketplacePage() {
   const router = useRouter();
@@ -37,6 +38,11 @@ export default function BuyerMarketplacePage() {
   const [methodPicker, setMethodPicker] = useState(null);
   // Open USDC payment: { payment, title }
   const [cryptoPay, setCryptoPay] = useState(null);
+  // Listing being bought with an Order No. (manual verification): opens Confirm Payment.
+  const [manualBuy, setManualBuy] = useState(null);
+  // Bumped when a bought key unlocks, to reload listings (the sold one drops out).
+  const [listingsVersion, setListingsVersion] = useState(0);
+  const refreshListings = useCallback(() => setListingsVersion((v) => v + 1), []);
 
   useEffect(() => {
     api.get('/api/marketplace/payment-config')
@@ -88,7 +94,7 @@ export default function BuyerMarketplacePage() {
         if (!cancelled) setLoading(false);
       }
     })();
-  }, [router.isReady, checkingAuth, search, minPrice, maxPrice, sortBy, cursor]);
+  }, [router.isReady, checkingAuth, search, minPrice, maxPrice, sortBy, cursor, listingsVersion]);
 
   // Load the buyer's own purchases (keys are only revealed from here, after payment).
   useEffect(() => {
@@ -122,6 +128,10 @@ export default function BuyerMarketplacePage() {
   // USDC: server creates the order with an exact amount → show pay modal.
   const startCheckout = async (listing, method) => {
     setMethodPicker(null);
+    if (method === 'manual') {
+      setManualBuy(listing);
+      return;
+    }
     setBuyBusy(listing.id);
     try {
       const res = await api.post('/api/marketplace/checkout', { listingId: listing.id, method });
@@ -138,9 +148,10 @@ export default function BuyerMarketplacePage() {
     }
   };
 
+  // Paying with an Order No. is always available; card / USDC only when configured.
   const handleBuy = (listing) => {
-    if (payMethods.usdc && payMethods.card) setMethodPicker(listing);
-    else startCheckout(listing, payMethods.usdc ? 'usdc' : 'card');
+    if (payMethods.usdc || payMethods.card) setMethodPicker(listing);
+    else startCheckout(listing, 'manual');
   };
 
   // Back from Dodo with ?order=<id>: ask the server to confirm with Dodo
@@ -229,6 +240,8 @@ export default function BuyerMarketplacePage() {
 
       <div className="py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <ApiKeyPurchases buyListing={manualBuy} onCloseBuy={() => setManualBuy(null)} onKeyDelivered={refreshListings} />
+
           <div className="bg-white dark:bg-navy-800/50 rounded-xl p-6 mb-8 shadow-sm">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div>
@@ -453,6 +466,7 @@ export default function BuyerMarketplacePage() {
               </button>
             </div>
             <div className="space-y-2">
+              {payMethods.card && (
               <button
                 type="button"
                 onClick={() => startCheckout(methodPicker, 'card')}
@@ -464,6 +478,8 @@ export default function BuyerMarketplacePage() {
                   <span className="block text-xs text-slate-500 dark:text-slate-400">Secure checkout via Dodo Payments</span>
                 </span>
               </button>
+              )}
+              {payMethods.usdc && (
               <button
                 type="button"
                 onClick={() => startCheckout(methodPicker, 'usdc')}
@@ -474,6 +490,20 @@ export default function BuyerMarketplacePage() {
                   <span className="block text-sm font-medium text-slate-900 dark:text-white">USDC</span>
                   <span className="block text-xs text-slate-500 dark:text-slate-400">
                     Pay from any wallet or exchange on {payMethods.usdcNetwork || 'Base'}
+                  </span>
+                </span>
+              </button>
+              )}
+              <button
+                type="button"
+                onClick={() => startCheckout(methodPicker, 'manual')}
+                className="w-full flex items-center gap-3 rounded-lg border border-slate-200 dark:border-navy-700 p-3 text-left hover:border-brand-500 transition-colors"
+              >
+                <Receipt className="w-5 h-5 text-brand-600 dark:text-brand-400" />
+                <span>
+                  <span className="block text-sm font-medium text-slate-900 dark:text-white">Order No.</span>
+                  <span className="block text-xs text-slate-500 dark:text-slate-400">
+                    Pay, then enter your Order No.; we verify it and unlock the key
                   </span>
                 </span>
               </button>

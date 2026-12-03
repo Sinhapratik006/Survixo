@@ -15,13 +15,25 @@ import { logger } from '../lib/logger.js';
 import { emitEvent } from './events.js';
 
 export class CheckoutRejected extends Error {}
+/** Thrown inside the fulfilment transaction when another sale claimed the listing first. */
+class ListingAlreadySold extends Error {}
+
+/**
+ * A listing is one seller's API key, so it sells to exactly one buyer. Once a
+ * sale is fulfilled the listing is SOLD and leaves the marketplace.
+ * `buyerCount > 0` also covers listings sold before this rule, whose status
+ * was left ACTIVE.
+ */
+
+export function isListingSold(l: Pick<MarketplaceListing, 'isSold' | 'buyerCount'>): boolean {
+  return l.isSold || l.buyerCount > 0;
+}
 
 /** Load a listing a given buyer org may start a checkout for, or throw CheckoutRejected. */
 export async function loadPurchasableListing(listingId: string, buyerOrgId: string): Promise<MarketplaceListing> {
   const listing = await prisma.marketplaceListing.findUnique({ where: { id: listingId } });
   if (!listing || listing.status !== 'ACTIVE') throw new CheckoutRejected('This listing is not available.');
-  if (listing.maxBuyers !== null && listing.buyerCount >= listing.maxBuyers)
-    throw new CheckoutRejected('This listing is sold out.');
+  if (isListingSold(listing)) throw new CheckoutRejected('This API key has already been sold.');
   if (listing.sellerOrgId === buyerOrgId) throw new CheckoutRejected('You cannot buy your own listing.');
   return listing;
 }
@@ -39,8 +51,7 @@ export async function deliverOrder(
   payment: { ref: string; fields: Prisma.OrderUpdateManyMutationInput },
 ): Promise<DeliverResult> {
   const listing = await prisma.marketplaceListing.findUnique({ where: { id: order.listingId } });
-  const soldOut = listing && listing.maxBuyers !== null && listing.buyerCount >= listing.maxBuyers;
-  if (!listing || listing.status !== 'ACTIVE' || soldOut) return 'unavailable';
+  if (!listing || listing.status !== 'ACTIVE' || isListingSold(listing)) return 'unavailable';
 
   let apiKey: string | null = null;
   try {
@@ -50,7 +61,7 @@ export async function deliverOrder(
   }
   if (!apiKey) return 'undeliverable';
 
-  const fulfilled = await prisma.$transaction(async (tx) => {
+  const fulfilled: boolean | 'sold' = await prisma.$transaction(async (tx) => {
     // Conditional transition = exactly-once even with concurrent webhook + sync.
     const claimed = await tx.order.updateMany({
       where: { id: order.id, status: { in: ['PENDING', 'FAILED', 'CANCELLED'] } },
@@ -63,13 +74,14 @@ export async function deliverOrder(
     });
     if (claimed.count === 0) return false;
 
-    const updatedListing = await tx.marketplaceListing.update({
-      where: { id: listing.id },
-      data: { buyerCount: { increment: 1 } },
+    // Single sale: claim the listing itself, conditionally, so two buyers
+    // paying at the same moment can't both receive the key. The loser's
+    // transaction rolls back and their order stays unpaid for a refund.
+    const sold = await tx.marketplaceListing.updateMany({
+      where: { id: listing.id, status: 'ACTIVE', isSold: false, buyerCount: 0 },
+      data: { buyerCount: { increment: 1 }, status: 'SOLD', isSold: true },
     });
-    if (updatedListing.maxBuyers !== null && updatedListing.buyerCount >= updatedListing.maxBuyers) {
-      await tx.marketplaceListing.update({ where: { id: listing.id }, data: { status: 'SOLD', isSold: true } });
-    }
+    if (sold.count === 0) throw new ListingAlreadySold();
 
     const sellerEarningMicros = usdToMicros(order.sellerEarningCents / 100);
     const [seller] = await tx.$queryRaw<Array<{ sellerBalanceMicros: bigint }>>`
@@ -88,7 +100,11 @@ export async function deliverOrder(
       },
     });
     return true;
+  }).catch((err) => {
+    if (err instanceof ListingAlreadySold) return 'sold' as const;
+    throw err;
   });
+  if (fulfilled === 'sold') return 'unavailable';
   if (!fulfilled) return 'already_paid';
 
   await emitEvent({

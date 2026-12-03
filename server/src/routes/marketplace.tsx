@@ -15,6 +15,8 @@
  *   GET    /api/marketplace/orders/:id/api-key - Reveal purchased key (buyer, PAID only)
  *   GET    /api/marketplace/my-listings       - Seller's listings (authenticated)
  *   GET    /api/marketplace/my-listings/:id   - One listing, owner only (authenticated)
+ *   GET    /api/marketplace/my-listings/:id/api-key - Reveal own listing's key (seller, owner only)
+ *   GET    /api/marketplace/my-sold-keys      - Seller's listings that have been bought (authenticated)
  *   GET    /api/marketplace/payout-account    - Seller's crypto wallet (authenticated)
  *   POST   /api/marketplace/payout-account    - Set seller's crypto wallet (authenticated)
  *   GET    /api/marketplace/seller-orders     - Seller's orders (authenticated)
@@ -47,7 +49,7 @@ import {
   PAYMENT_METHOD_USDC,
   syncCryptoOrder,
 } from '../services/cryptoPayments.js';
-import { encryptSecret } from '../security/crypto.js';
+import { decryptSecret, encryptSecret } from '../security/crypto.js';
 import { logger } from '../lib/logger.js';
 import { audit } from '../services/audit.js';
 import { emitEvent } from '../services/events.js';
@@ -55,6 +57,7 @@ import { clientIp } from '../services/sessions.js';
 import { buyerPriceCents, creditValueCentsFromPrice } from '../lib/pricing.js';
 import { microsToUsd } from '../lib/money.js';
 import { checkListingKey } from '../services/listingKeyHealth.js';
+import { isListingSold } from '../services/orderFulfilment.js';
 
 export const marketplaceRouter = Router();
 
@@ -76,9 +79,12 @@ const listQuery = z.object({
 
 marketplaceRouter.get('/listings', async (req, res) => {
   const q = parse(listQuery, req.query);
+  // Sold keys never appear for sale. buyerCount: 0 also hides listings that
+  // sold before single-sale listings, whose status was left ACTIVE.
   const where: Record<string, unknown> = {
     status: 'ACTIVE',
     isSold: false,
+    buyerCount: 0,
   };
 
   if (q.search) {
@@ -108,7 +114,7 @@ marketplaceRouter.get('/listings', async (req, res) => {
       cursor: q.cursor ? { id: q.cursor } : undefined,
       select: {
         id: true, title: true, description: true, priceCents: true, currency: true,
-        apiKeyPrefix: true, models: true, buyerCount: true, maxBuyers: true,
+        apiKeyPrefix: true, models: true, buyerCount: true, maxBuyers: true, isSold: true,
         status: true, createdAt: true,
         sellerOrg: { select: sellerOrgSelect },
       },
@@ -127,7 +133,7 @@ marketplaceRouter.get('/listings', async (req, res) => {
       sellerOrg: publicSellerOrg(l.sellerOrg),
       priceUsd: (l.priceCents / 100).toFixed(2),
       creditValueUsd: creditValueUsd(l.priceCents),
-      isSoldOut: l.maxBuyers !== null && l.buyerCount >= l.maxBuyers,
+      isSoldOut: isListingSold(l),
       sellerName: sellerDisplayName(l.sellerOrg),
     })),
     total,
@@ -149,7 +155,7 @@ marketplaceRouter.get('/listings/:id', async (req, res) => {
       sellerName: sellerDisplayName(listing.sellerOrg),
       priceUsd: (listing.priceCents / 100).toFixed(2),
       creditValueUsd: creditValueUsd(listing.priceCents),
-      isSoldOut: listing.maxBuyers !== null && listing.buyerCount >= listing.maxBuyers,
+      isSoldOut: isListingSold(listing),
       apiKeyEncrypted: undefined,
     },
   });
@@ -611,7 +617,7 @@ marketplaceRouter.post(
         logger.warn({ err, orderId: order.id }, 'usdc order sync failed');
         paymentMessage = 'Could not reach the blockchain right now. Try again in a moment.';
       }
-    } else if (dodoConfigured()) {
+    } else if (order.paymentMethod !== 'manual' && dodoConfigured()) {
       try {
         await syncDodoOrder(order.id);
       } catch (err) {
@@ -640,7 +646,8 @@ marketplaceRouter.post(
 
 marketplaceRouter.get('/orders', async (req, res) => {
   const orders = await prisma.order.findMany({
-    where: { buyerOrgId: req.org!.id },
+    // Order-No. (manual) purchases are listed by /api/purchases instead.
+    where: { buyerOrgId: req.org!.id, paymentMethod: { not: 'manual' } },
     orderBy: { createdAt: 'desc' },
     take: 50,
     include: {
@@ -749,10 +756,77 @@ marketplaceRouter.get('/my-listings/:id', async (req, res) => {
       creditValueUsd: creditValueUsd(listing.priceCents),
       apiKeyEncrypted: undefined,
       orderCount: _count.orders,
-      isSoldOut: listing.maxBuyers !== null && listing.buyerCount >= listing.maxBuyers,
+      isSoldOut: isListingSold(listing),
     },
   });
 });
+
+// ───────────── Seller: Keys that have been bought ─────────────
+
+/** The seller's listings that a buyer has paid for, with the sale details. */
+marketplaceRouter.get('/my-sold-keys', requirePermission('seller:view'), async (req, res) => {
+  const listings = await prisma.marketplaceListing.findMany({
+    where: { sellerOrgId: req.org!.id, orders: { some: { status: 'PAID' } } },
+    orderBy: { updatedAt: 'desc' },
+    take: 100,
+    select: {
+      id: true,
+      title: true,
+      apiKeyPrefix: true,
+      orders: {
+        where: { status: 'PAID' },
+        orderBy: { apiKeyDeliveredAt: 'desc' },
+        select: { id: true, amountCents: true, sellerEarningCents: true, paymentMethod: true, apiKeyDeliveredAt: true, createdAt: true },
+      },
+    },
+  });
+  res.json({
+    data: listings.map((l) => {
+      const sale = l.orders[0]!;
+      return {
+        listingId: l.id,
+        title: l.title,
+        apiKeyPrefix: l.apiKeyPrefix,
+        soldAt: sale.apiKeyDeliveredAt ?? sale.createdAt,
+        amountUsd: (sale.amountCents / 100).toFixed(2),
+        sellerEarningUsd: (sale.sellerEarningCents / 100).toFixed(2),
+        paymentMethod: sale.paymentMethod,
+        salesCount: l.orders.length,
+      };
+    }),
+  });
+});
+
+/** Reveal the seller's own key for one of their listings (owner org only). */
+marketplaceRouter.get(
+  '/my-listings/:id/api-key',
+  requirePermission('seller:manage'),
+  rateLimit({ name: 'seller-key-reveal', windowSeconds: 60, max: 20, key: userKey }),
+  async (req, res) => {
+    const listing = await prisma.marketplaceListing.findFirst({
+      where: { id: String(req.params.id), sellerOrgId: req.org!.id },
+      select: { id: true, apiKeyEncrypted: true },
+    });
+    if (!listing) throw notFound('Listing not found');
+    let apiKey: string;
+    try {
+      apiKey = decryptSecret(JSON.parse(listing.apiKeyEncrypted), `listing:${listing.id}`);
+    } catch (err) {
+      logger.error({ err, listingId: listing.id }, 'failed to decrypt seller API key for reveal');
+      throw new HttpError(500, 'key_unreadable', 'This API key could not be decrypted.');
+    }
+    await audit({
+      orgId: req.org!.id,
+      actorUserId: req.auth!.user.id,
+      action: 'marketplace.listing.key_revealed',
+      targetType: 'listing',
+      targetId: listing.id,
+      ip: clientIp(req),
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ listingId: listing.id, apiKey });
+  },
+);
 
 // ───────────── Seller: Payout summary ─────────────
 

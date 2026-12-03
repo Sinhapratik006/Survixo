@@ -1,4 +1,4 @@
-import { Prisma, type TransactionType } from '@prisma/client';
+import { Prisma, type PayoutNetwork, type TransactionType } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 
 type Tx = Prisma.TransactionClient;
@@ -233,7 +233,15 @@ export async function creditBalance(input: {
 }
 
 /** Move seller earnings into a payout request. Atomic; fails if the seller balance is insufficient. */
-export async function requestPayout(orgId: string, amountMicros: bigint, destination: string | null, userId: string, email?: string, name?: string) {
+export async function requestPayout(
+  orgId: string,
+  amountMicros: bigint,
+  destination: string | null,
+  userId: string,
+  email?: string | null,
+  name?: string | null,
+  wallet?: { address: string; network: PayoutNetwork } | null,
+) {
   return prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<Array<{ sellerBalanceMicros: bigint }>>`
       UPDATE "Organization" SET "sellerBalanceMicros" = "sellerBalanceMicros" - ${amountMicros}
@@ -248,6 +256,7 @@ export async function requestPayout(orgId: string, amountMicros: bigint, destina
         status: 'REQUESTED',
         ...(email ? { email } : {}),
         ...(name ? { name } : {}),
+        ...(wallet ? { walletAddress: wallet.address, walletNetwork: wallet.network } : {}),
       },
     });
     await tx.billingTransaction.create({

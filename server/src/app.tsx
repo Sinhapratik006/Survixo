@@ -28,6 +28,7 @@ import { adminRouter } from './routes/admin.js';
 import { messagesRouter } from './routes/messages.js';
 import { v1Router } from './routes/v1.js';
 import { marketplaceRouter, dodoWebhookRouter } from './routes/marketplace.js';
+import { purchasesRouter } from './routes/purchases.js';
 
 export function createApp() {
   const app = express();
@@ -146,6 +147,7 @@ export function createApp() {
   authed.use('/webhooks', webhooksRouter);
   authed.use('/admin', adminRouter);
   authed.use('/messages', messagesRouter);
+  authed.use('/purchases', purchasesRouter);
   api.use('/marketplace', marketplaceRouter);
   api.use(authed);
   app.use('/api', api);
