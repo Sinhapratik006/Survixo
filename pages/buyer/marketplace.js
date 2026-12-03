@@ -6,9 +6,10 @@ import Footer from '../../components/Footer';
 import Button from '../../components/Button';
 import Card from '../../components/Card';
 import Badge from '../../components/ui/badge';
+import CryptoPaymentModal from '../../components/CryptoPaymentModal';
 import { api, formatUsd, formatTokens, formatPct } from '../../lib/api.js';
 import { cn } from '../../components/lib/cn.js';
-import { Eye, EyeOff, Copy, Check, KeyRound, ShoppingBag } from 'lucide-react';
+import { Eye, EyeOff, Copy, Check, KeyRound, ShoppingBag, CreditCard, Coins, X } from 'lucide-react';
 
 export default function BuyerMarketplacePage() {
   const router = useRouter();
@@ -30,6 +31,21 @@ export default function BuyerMarketplacePage() {
   // Result of returning from Dodo checkout (?order=<id>):
   // { state: 'checking' | 'paid' | 'failed' | 'refunded' | 'pending', title }
   const [checkoutResult, setCheckoutResult] = useState(null);
+  // Which payment rails the server has configured: { card, usdc, usdcNetwork }
+  const [payMethods, setPayMethods] = useState({ card: true, usdc: false, usdcNetwork: null });
+  // Listing the buyer is choosing a payment method for.
+  const [methodPicker, setMethodPicker] = useState(null);
+  // Open USDC payment: { payment, title }
+  const [cryptoPay, setCryptoPay] = useState(null);
+
+  useEffect(() => {
+    api.get('/api/marketplace/payment-config')
+      .then((res) => {
+        const m = res.data.methods;
+        if (m) setPayMethods({ card: Boolean(m.card?.configured), usdc: Boolean(m.usdc?.configured), usdcNetwork: m.usdc?.networkName || null });
+      })
+      .catch(() => {});
+  }, []);
 
   // Require a session — signed-out visitors go to /login and come back here,
   // instead of seeing an empty marketplace.
@@ -102,16 +118,29 @@ export default function BuyerMarketplacePage() {
     }
   };
 
-  // Buy → server creates the order + Dodo checkout → redirect to Dodo.
-  const handleBuy = async (listingId) => {
-    setBuyBusy(listingId);
+  // Card: server creates the order + Dodo checkout → redirect to Dodo.
+  // USDC: server creates the order with an exact amount → show pay modal.
+  const startCheckout = async (listing, method) => {
+    setMethodPicker(null);
+    setBuyBusy(listing.id);
     try {
-      const res = await api.post('/api/marketplace/checkout', { listingId });
-      window.location.href = res.data.checkoutUrl;
+      const res = await api.post('/api/marketplace/checkout', { listingId: listing.id, method });
+      if (method === 'usdc') {
+        setCryptoPay({ payment: res.data.payment, title: listing.title });
+        setBuyBusy(null);
+        refreshOrders();
+      } else {
+        window.location.href = res.data.checkoutUrl;
+      }
     } catch (err) {
       alert(err.message || 'Could not start checkout');
       setBuyBusy(null);
     }
+  };
+
+  const handleBuy = (listing) => {
+    if (payMethods.usdc && payMethods.card) setMethodPicker(listing);
+    else startCheckout(listing, payMethods.usdc ? 'usdc' : 'card');
   };
 
   // Back from Dodo with ?order=<id>: ask the server to confirm with Dodo
@@ -313,7 +342,7 @@ export default function BuyerMarketplacePage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => handleBuy(key.id)}
+                      onClick={() => handleBuy(key)}
                       disabled={key.status !== 'ACTIVE' || buyBusy === key.id}
                     >
                       {buyBusy === key.id ? 'Redirecting…' : 'Buy Now'}
@@ -372,6 +401,12 @@ export default function BuyerMarketplacePage() {
                                 <span className="flex items-center gap-1"><Eye className="w-3.5 h-3.5" /> Reveal key</span>
                               )}
                             </Button>
+                          ) : o.paymentMethod === 'usdc_base' && o.payment && (o.status === 'PENDING' || o.status === 'CANCELLED') ? (
+                            <Button variant="outline" size="sm" onClick={() => setCryptoPay({ payment: o.payment, title: o.listingTitle })}>
+                              {o.status === 'PENDING' ? 'Complete payment' : 'Already paid?'}
+                            </Button>
+                          ) : o.paymentMethod === 'usdc_base' && o.status === 'FAILED' && o.payment?.txHash ? (
+                            <span className="text-xs text-rose-600 dark:text-rose-400">Payment received; refund pending</span>
                           ) : (
                             <span className="text-xs text-slate-400 dark:text-slate-600">Available after payment</span>
                           )}
@@ -404,6 +439,58 @@ export default function BuyerMarketplacePage() {
           </div>
         </div>
       </div>
+
+      {methodPicker && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="pay-method-title">
+          <div className="w-full max-w-sm rounded-xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-navy-700 shadow-xl p-5">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div className="min-w-0">
+                <h2 id="pay-method-title" className="text-lg font-semibold text-slate-900 dark:text-white">How would you like to pay?</h2>
+                <p className="text-sm text-slate-600 dark:text-slate-300 truncate">{methodPicker.title} · {formatUsd(methodPicker.priceUsd)}</p>
+              </div>
+              <button type="button" onClick={() => setMethodPicker(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => startCheckout(methodPicker, 'card')}
+                className="w-full flex items-center gap-3 rounded-lg border border-slate-200 dark:border-navy-700 p-3 text-left hover:border-brand-500 transition-colors"
+              >
+                <CreditCard className="w-5 h-5 text-brand-600 dark:text-brand-400" />
+                <span>
+                  <span className="block text-sm font-medium text-slate-900 dark:text-white">Card</span>
+                  <span className="block text-xs text-slate-500 dark:text-slate-400">Secure checkout via Dodo Payments</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => startCheckout(methodPicker, 'usdc')}
+                className="w-full flex items-center gap-3 rounded-lg border border-slate-200 dark:border-navy-700 p-3 text-left hover:border-brand-500 transition-colors"
+              >
+                <Coins className="w-5 h-5 text-brand-600 dark:text-brand-400" />
+                <span>
+                  <span className="block text-sm font-medium text-slate-900 dark:text-white">USDC</span>
+                  <span className="block text-xs text-slate-500 dark:text-slate-400">
+                    Pay from any wallet or exchange on {payMethods.usdcNetwork || 'Base'}
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {cryptoPay && (
+        <CryptoPaymentModal
+          key={cryptoPay.payment.orderId}
+          payment={cryptoPay.payment}
+          title={cryptoPay.title}
+          onClose={() => { setCryptoPay(null); refreshOrders(); }}
+          onPaid={() => refreshOrders()}
+        />
+      )}
 
       {checkoutResult && (
         <div className="fixed z-50 top-20 inset-x-4 sm:inset-x-auto sm:right-6 sm:w-full sm:max-w-sm" role="status" aria-live="polite">

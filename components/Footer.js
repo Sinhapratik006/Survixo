@@ -54,7 +54,7 @@ export default function Footer() {
             <p className="mt-4 font-mono text-[12.5px] leading-relaxed text-ink-muted max-w-[220px]">
               One OpenAI-compatible API. Every model. Routed for cost.
             </p>
-            <p className="mt-4 font-mono text-[12px] text-ink-2">hello@apitradex.local</p>
+            <a href="mailto:founders@apitradex.com" className="mt-4 block font-mono text-[12px] text-ink-2 hover:text-ink transition-colors">founders@apitradex.com</a>
           </div>
           {columns.map((col) => (
             <div key={col.title}>

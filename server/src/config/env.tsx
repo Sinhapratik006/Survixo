@@ -78,6 +78,17 @@ const schema = z
     DODO_PAYMENTS_API_KEY: z.string().optional(),
     DODO_PAYMENTS_WEBHOOK_KEY: z.string().optional(),
     DODO_PAYMENTS_PRODUCT_ID: z.string().optional(),
+
+    // On-chain USDC checkout (Base). Buyers pay the platform wallet directly;
+    // the server verifies the transfer over JSON-RPC. No private key is held.
+    CRYPTO_PAYMENTS_RECEIVER: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'CRYPTO_PAYMENTS_RECEIVER must be a 0x… EVM address').optional(),
+    ),
+    CRYPTO_PAYMENTS_NETWORK: z.enum(['base', 'base-sepolia']).default('base-sepolia'),
+    CRYPTO_PAYMENTS_RPC_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+    CRYPTO_PAYMENTS_CONFIRMATIONS: z.coerce.number().int().min(1).max(200).default(5),
+    CRYPTO_PAYMENTS_QUOTE_MINUTES: z.coerce.number().int().min(5).max(240).default(60),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production') {
