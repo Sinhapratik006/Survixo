@@ -54,8 +54,10 @@ export default function MarketplacePage() {
     })();
   }, [router.isReady, search, minPrice, maxPrice, sortBy]);
 
-  const handleBuy = async (listingId) => {
-    window.location.href = `/marketplace/${listingId}`;
+  // Checkout lives on the signed-in buyer page (it sends signed-out
+  // visitors to /login and back).
+  const handleBuy = () => {
+    router.push('/buyer/marketplace');
   };
 
   return (
@@ -193,7 +195,7 @@ export default function MarketplacePage() {
                       variant="outline"
                       size="sm"
                       onClick={() => handleBuy(key.id)}
-                      disabled={key.status !== 'active'}
+                      disabled={key.status !== 'ACTIVE' || key.isSoldOut}
                     >
                       Buy Now
                     </Button>

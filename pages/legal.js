@@ -110,7 +110,7 @@ export default function LegalPage() {
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Questions?</h4>
                   <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Contact our legal team at legal@apitradex.local for questions about these terms.
+                    Contact us at <a href="mailto:founders@apitradex.com" className="text-brand-600 dark:text-brand-400 hover:underline">founders@apitradex.com</a> for questions about these terms.
                   </p>
                 </div>
               </div>

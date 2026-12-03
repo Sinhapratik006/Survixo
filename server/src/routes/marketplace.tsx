@@ -8,8 +8,8 @@
  *   PATCH  /api/marketplace/listings/:id      - Update a listing (seller)
  *   DELETE /api/marketplace/listings/:id      - Archive a listing (seller)
  *   POST   /api/marketplace/verify-key        - Probe an API key's health (seller)
- *   POST   /api/marketplace/checkout          - Start a Dodo checkout (buyer)
- *   POST   /api/marketplace/orders/:id/sync   - Re-check an order with Dodo (buyer)
+ *   POST   /api/marketplace/checkout          - Start a checkout: Dodo card or USDC on Base (buyer)
+ *   POST   /api/marketplace/orders/:id/sync   - Re-check an order's payment; optional { txHash } for USDC (buyer)
  *   POST   /api/marketplace/webhooks/dodo     - Dodo webhook (signature-verified, raw body)
  *   GET    /api/marketplace/orders            - Buyer's orders (authenticated)
  *   GET    /api/marketplace/orders/:id/api-key - Reveal purchased key (buyer, PAID only)
@@ -39,6 +39,14 @@ import {
   syncDodoOrder,
   verifyDodoSignature,
 } from '../services/dodoPayments.js';
+import {
+  createCryptoCheckout,
+  cryptoConfigured,
+  cryptoPaymentInstructions,
+  getCryptoConfig,
+  PAYMENT_METHOD_USDC,
+  syncCryptoOrder,
+} from '../services/cryptoPayments.js';
 import { encryptSecret } from '../security/crypto.js';
 import { logger } from '../lib/logger.js';
 import { audit } from '../services/audit.js';
@@ -150,7 +158,8 @@ marketplaceRouter.get('/listings/:id', async (req, res) => {
 // ───────────── Payment provider status for frontend (public) ─────────────
 
 marketplaceRouter.get('/payment-config', async (_req, res) => {
-  res.json(getDodoConfig());
+  // Top-level fields kept for older clients (Dodo card checkout).
+  res.json({ ...getDodoConfig(), methods: { card: getDodoConfig(), usdc: getCryptoConfig() } });
 });
 
 // ───────────── Auth + Org required middleware for all routes below ─────────────
@@ -473,8 +482,11 @@ marketplaceRouter.delete('/listings/:id', requirePermission('seller:manage'), as
     where: {
       listingId: listing.id,
       status: 'PENDING',
-      dodoCheckoutId: { not: null },
-      createdAt: { gte: new Date(Date.now() - CHECKOUT_GRACE_MS) },
+      OR: [
+        { dodoCheckoutId: { not: null }, createdAt: { gte: new Date(Date.now() - CHECKOUT_GRACE_MS) } },
+        // A USDC quote is live until it expires (+ the scanner's grace period).
+        { paymentMethod: PAYMENT_METHOD_USDC, cryptoExpiresAt: { gte: new Date(Date.now() - 30 * 60 * 1000) } },
+      ],
     },
   });
   if (inFlight > 0) {
@@ -532,10 +544,11 @@ marketplaceRouter.delete('/listings/:id', requirePermission('seller:manage'), as
   res.json({ ok: true, deleted: true, archived: false, orderCount: 0 });
 });
 
-// ───────────── Buyer: Start a Dodo checkout ─────────────
+// ───────────── Buyer: Start a checkout (Dodo card or USDC on Base) ─────────────
 
 const checkoutSchema = z.object({
   listingId: z.string().min(1),
+  method: z.enum(['card', 'usdc']).default('card'),
 });
 
 marketplaceRouter.post(
@@ -544,6 +557,19 @@ marketplaceRouter.post(
   rateLimit({ name: 'checkout', windowSeconds: 60, max: 10, key: userKey }),
   async (req, res) => {
     const body = parse(checkoutSchema, req.body);
+    if (body.method === 'usdc') {
+      if (!cryptoConfigured()) {
+        throw new HttpError(503, 'payment_not_configured', 'USDC payments are not configured on this server yet.');
+      }
+      try {
+        const payment = await createCryptoCheckout({ listingId: body.listingId, buyerOrgId: req.org!.id });
+        return res.status(201).json({ orderId: payment.orderId, method: 'usdc', payment });
+      } catch (err) {
+        if (err instanceof CheckoutRejected) throw badRequest(err.message, undefined, 'checkout_rejected');
+        logger.error({ err, listingId: body.listingId }, 'usdc checkout failed');
+        throw new HttpError(502, 'payment_gateway_error', 'Could not start a USDC checkout. Please try again.');
+      }
+    }
     if (!dodoConfigured()) {
       throw new HttpError(503, 'payment_not_configured', 'Payments are not configured on this server yet.');
     }
@@ -553,7 +579,7 @@ marketplaceRouter.post(
         buyerOrgId: req.org!.id,
         buyer: { email: req.auth!.user.email, name: req.auth!.user.name },
       });
-      res.status(201).json(result);
+      res.status(201).json({ ...result, method: 'card' });
     } catch (err) {
       if (err instanceof CheckoutRejected) throw badRequest(err.message, undefined, 'checkout_rejected');
       logger.error({ err, listingId: body.listingId }, 'dodo checkout failed');
@@ -562,18 +588,30 @@ marketplaceRouter.post(
   },
 );
 
-// Buyer came back from Dodo: confirm with Dodo directly instead of waiting
-// for the webhook. Only the buyer org that owns the order may trigger it.
+// Buyer came back from Dodo (or is waiting on a USDC transfer): confirm with
+// the payment rail directly instead of waiting for the webhook / worker. Only
+// the buyer org that owns the order may trigger it.
+const syncSchema = z.object({ txHash: z.string().trim().max(100).optional() });
+
 marketplaceRouter.post(
   '/orders/:id/sync',
   rateLimit({ name: 'order-sync', windowSeconds: 60, max: 30, key: userKey }),
   async (req, res) => {
+    const body = parse(syncSchema, req.body ?? {});
     const order = await prisma.order.findFirst({
       where: { id: String(req.params.id), buyerOrgId: req.org!.id },
-      select: { id: true },
+      select: { id: true, paymentMethod: true },
     });
     if (!order) throw notFound('Order not found');
-    if (dodoConfigured()) {
+    let paymentMessage: string | undefined;
+    if (order.paymentMethod === PAYMENT_METHOD_USDC) {
+      try {
+        paymentMessage = (await syncCryptoOrder(order.id, body.txHash || undefined)).message;
+      } catch (err) {
+        logger.warn({ err, orderId: order.id }, 'usdc order sync failed');
+        paymentMessage = 'Could not reach the blockchain right now. Try again in a moment.';
+      }
+    } else if (dodoConfigured()) {
       try {
         await syncDodoOrder(order.id);
       } catch (err) {
@@ -591,6 +629,9 @@ marketplaceRouter.post(
       listingTitle: fresh.listing.title,
       amountUsd: (fresh.amountCents / 100).toFixed(2),
       apiKeyDelivered: Boolean(fresh.apiKeyDelivered),
+      paymentMethod: fresh.paymentMethod,
+      payment: cryptoPaymentInstructions(fresh),
+      paymentMessage,
     });
   },
 );
@@ -615,6 +656,8 @@ marketplaceRouter.get('/orders', async (req, res) => {
       listingPrefix: o.listing.apiKeyPrefix,
       amountUsd: (o.amountCents / 100).toFixed(2),
       status: o.status,
+      paymentMethod: o.paymentMethod,
+      payment: cryptoPaymentInstructions(o),
       apiKeyDelivered: o.apiKeyDelivered ? 'delivered' : null,
       apiKeyDeliveredAt: o.apiKeyDeliveredAt,
       createdAt: o.createdAt,

@@ -4,6 +4,7 @@ import { logger } from '../lib/logger.js';
 import { probeOffer } from './offerValidation.js';
 import { processWebhookDeliveries } from './webhookWorker.js';
 import { emitEvent } from './events.js';
+import { cryptoConfigured, scanPendingCryptoOrders } from './cryptoPayments.js';
 
 async function heartbeat(name: string, fn: () => Promise<unknown>) {
   let lastError: string | null = null;
@@ -91,6 +92,7 @@ export function startWorkers() {
   };
   every(5_000, 'webhook-delivery', () => processWebhookDeliveries());
   every(60_000, 'health-checker', runHealthChecks);
+  if (cryptoConfigured()) every(20_000, 'usdc-payments', scanPendingCryptoOrders);
   every(10 * 60_000, 'unusual-usage', detectUnusualUsage);
   every(60 * 60_000, 'retention', runRetention);
   logger.info('background workers started');

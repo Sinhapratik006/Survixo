@@ -24,10 +24,9 @@ import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { usdToMicros } from '../lib/money.js';
 import { platformFeeCentsFromPrice, sellerEarningCentsFromPrice } from '../lib/pricing.js';
-import { decryptSecret } from '../security/crypto.js';
 import { logger } from '../lib/logger.js';
 import { audit } from './audit.js';
-import { emitEvent } from './events.js';
+import { CheckoutRejected, deliverOrder, loadPurchasableListing } from './orderFulfilment.js';
 
 const BASE_URL = env.DODO_PAYMENTS_BASE_URL.replace(/\/+$/, '');
 const WEBHOOK_TOLERANCE_SECONDS = 300;
@@ -105,7 +104,7 @@ interface DodoCheckoutSession {
   checkout_url: string | null;
 }
 
-export class CheckoutRejected extends Error {}
+export { CheckoutRejected };
 
 export async function createDodoCheckout({
   listingId,
@@ -118,11 +117,7 @@ export async function createDodoCheckout({
 }): Promise<{ orderId: string; checkoutUrl: string; amountCents: number }> {
   if (!dodoConfigured()) throw new DodoError('Dodo Payments is not configured');
 
-  const listing = await prisma.marketplaceListing.findUnique({ where: { id: listingId } });
-  if (!listing || listing.status !== 'ACTIVE') throw new CheckoutRejected('This listing is not available.');
-  if (listing.maxBuyers !== null && listing.buyerCount >= listing.maxBuyers)
-    throw new CheckoutRejected('This listing is sold out.');
-  if (listing.sellerOrgId === buyerOrgId) throw new CheckoutRejected('You cannot buy your own listing.');
+  const listing = await loadPurchasableListing(listingId, buyerOrgId);
 
   const amountCents = listing.priceCents;
   const order = await prisma.order.create({
@@ -241,76 +236,13 @@ export async function fulfilDodoPayment(paymentId: string): Promise<FulfilResult
     return 'refunded';
   }
 
-  const listing = await prisma.marketplaceListing.findUnique({ where: { id: order.listingId } });
-  const soldOut = listing && listing.maxBuyers !== null && listing.buyerCount >= listing.maxBuyers;
-  if (!listing || listing.status !== 'ACTIVE' || soldOut) {
+  const result = await deliverOrder(order, { ref: `dodo:${paymentId}`, fields: { dodoPaymentId: paymentId } });
+  if (result === 'unavailable' || result === 'undeliverable') {
     await prisma.order.updateMany({ where: { id: order.id, status: { not: 'PAID' } }, data: { status: 'REFUNDED', dodoPaymentId: paymentId } });
-    await refundDodoPayment(paymentId, 'Listing is no longer available');
+    await refundDodoPayment(paymentId, result === 'unavailable' ? 'Listing is no longer available' : 'API key could not be delivered');
     return 'refunded';
   }
-
-  let apiKey: string | null = null;
-  try {
-    apiKey = decryptSecret(JSON.parse(listing.apiKeyEncrypted), `listing:${listing.id}`);
-  } catch (err) {
-    logger.error({ err, listingId: listing.id }, 'failed to decrypt seller API key');
-  }
-  if (!apiKey) {
-    await prisma.order.updateMany({ where: { id: order.id, status: { not: 'PAID' } }, data: { status: 'REFUNDED', dodoPaymentId: paymentId } });
-    await refundDodoPayment(paymentId, 'API key could not be delivered');
-    return 'refunded';
-  }
-
-  const fulfilled = await prisma.$transaction(async (tx) => {
-    // Conditional transition = exactly-once even with concurrent webhook + sync.
-    const claimed = await tx.order.updateMany({
-      where: { id: order.id, status: { in: ['PENDING', 'FAILED', 'CANCELLED'] } },
-      data: {
-        status: 'PAID',
-        dodoPaymentId: paymentId,
-        apiKeyDelivered: apiKey,
-        apiKeyDeliveredAt: new Date(),
-      },
-    });
-    if (claimed.count === 0) return false;
-
-    const updatedListing = await tx.marketplaceListing.update({
-      where: { id: listing.id },
-      data: { buyerCount: { increment: 1 } },
-    });
-    if (updatedListing.maxBuyers !== null && updatedListing.buyerCount >= updatedListing.maxBuyers) {
-      await tx.marketplaceListing.update({ where: { id: listing.id }, data: { status: 'SOLD', isSold: true } });
-    }
-
-    const sellerEarningMicros = usdToMicros(order.sellerEarningCents / 100);
-    const [seller] = await tx.$queryRaw<Array<{ sellerBalanceMicros: bigint }>>`
-      UPDATE "Organization" SET "sellerBalanceMicros" = "sellerBalanceMicros" + ${sellerEarningMicros}
-      WHERE id = ${listing.sellerOrgId} RETURNING "sellerBalanceMicros"`;
-    await tx.billingTransaction.create({
-      data: {
-        orgId: listing.sellerOrgId,
-        type: 'SELLER_EARNING',
-        account: 'SELLER',
-        status: 'COMPLETED',
-        amountMicros: sellerEarningMicros,
-        balanceAfterMicros: seller?.sellerBalanceMicros ?? null,
-        paymentRef: `dodo:${paymentId}`,
-        description: `Marketplace sale: ${listing.title} (order ${order.id})`,
-      },
-    });
-    return true;
-  });
-  if (!fulfilled) return 'already_paid';
-
-  await emitEvent({
-    orgId: listing.sellerOrgId,
-    type: 'order.paid',
-    title: `Order paid: ${listing.title}`,
-    body: `A buyer purchased your API key listing for $${(order.amountCents / 100).toFixed(2)}`,
-    data: { orderId: order.id, listingId: listing.id, amountCents: order.amountCents },
-  });
-  logger.info({ orderId: order.id, listingId: listing.id, paymentId }, 'dodo payment fulfilled');
-  return 'paid';
+  return result;
 }
 
 /** Buyer returned from checkout: ask Dodo where the session stands. */

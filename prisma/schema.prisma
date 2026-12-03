@@ -691,9 +691,20 @@ model Order {
   amountCents       Int          // Amount paid in cents
   currency          String       @default("usd")
   status            OrderStatus  @default(PENDING)
+  // "dodo" (card checkout) or "usdc_base" (on-chain USDC, verified by us)
+  paymentMethod     String       @default("dodo")
   // Dodo Payments checkout
   dodoCheckoutId    String?      @unique // checkout session id (cks_...)
   dodoPaymentId     String?      @unique // payment id (pay_...), set once paid
+  // On-chain USDC checkout. The amount carries a per-order sub-cent tag so an
+  // incoming transfer can be matched to exactly one order.
+  cryptoAmountUnits String?      // exact amount due, token base units (USDC = 6 decimals)
+  cryptoReceiver    String?      // platform wallet the buyer pays (lowercase 0x…)
+  cryptoChainId     Int?
+  cryptoStartBlock  Int?         // transfers before this block can't pay this order
+  cryptoScannedTo   Int?         // last block the background scanner checked
+  cryptoExpiresAt   DateTime?    // quote expiry shown to the buyer
+  onchainTxHash     String?      @unique // the transfer that paid this order
   // Legacy USDC/USDT fields — no longer written, kept for historical orders
   paymentNetwork    String?
   paymentToken      String?
@@ -714,6 +725,7 @@ model Order {
   @@index([buyerOrgId])
   @@index([listingId])
   @@index([status])
+  @@index([paymentMethod, status])
 }
 
 model CryptoPayoutAccount {
