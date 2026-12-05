@@ -42,7 +42,7 @@ export default function MarketplacePage() {
       if (!router.isReady) return;
       setLoading(true);
       try {
-        const res = await api.get('/api/marketplace/listings?search=' + search + '&minPrice=' + minPrice + '&maxPrice=' + maxPrice + '&sort=' + sortBy);
+        const res = await api.get('/api/marketplace/listings?search=' + encodeURIComponent(search) + '&minPrice=' + minPrice + '&maxPrice=' + maxPrice + '&sort=' + sortBy);
         if (!cancelled) {
           setKeys(res.data.data || []);
         }

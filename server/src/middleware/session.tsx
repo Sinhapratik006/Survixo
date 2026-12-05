@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { forbidden, unauthorized } from '../lib/errors.js';
+import { logger } from '../lib/logger.js';
 import { safeEqual, sha256Hex } from '../security/crypto.js';
 import { CSRF_COOKIE, SESSION_COOKIE } from '../services/sessions.js';
 
@@ -11,10 +12,19 @@ const TOUCH_INTERVAL_MS = 5 * 60_000;
 export async function loadSession(req: Request, _res: Response, next: NextFunction) {
   const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
   if (!token || token.length > 200) return next();
-  const session = await prisma.session.findUnique({
-    where: { tokenHash: sha256Hex(token) },
-    include: { user: { select: { id: true, email: true, name: true, role: true, avatarUrl: true, emailVerified: true, deletedAt: true } } },
-  });
+  let session;
+  try {
+    session = await prisma.session.findUnique({
+      where: { tokenHash: sha256Hex(token) },
+      include: { user: { select: { id: true, email: true, name: true, role: true, avatarUrl: true, emailVerified: true, deletedAt: true } } },
+    });
+  } catch (err) {
+    // Public routes (e.g. /api/auth/providers) must keep working when the
+    // session lookup fails; requireAuth re-raises the error for protected ones.
+    logger.warn({ err, path: req.path }, 'session lookup failed');
+    req.sessionError = err;
+    return next();
+  }
   if (!session || session.expiresAt < new Date() || session.user.deletedAt) return next();
   const { deletedAt: _d, ...user } = session.user;
   req.auth = { user, sessionId: session.id, csrfTokenHash: session.csrfTokenHash };
@@ -25,7 +35,7 @@ export async function loadSession(req: Request, _res: Response, next: NextFuncti
 }
 
 export function requireAuth(req: Request, _res: Response, next: NextFunction) {
-  if (!req.auth) return next(unauthorized());
+  if (!req.auth) return next(req.sessionError ?? unauthorized());
   next();
 }
 

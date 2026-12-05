@@ -20,7 +20,7 @@ export default function LegalPage() {
             <h1 className="text-h1 text-slate-900 dark:text-white mb-4">Terms of Service</h1>
             <p className="text-slate-600 dark:text-slate-300 mb-8 flex items-center gap-2 text-sm">
               <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-slate-400" />
-              Last updated: October 2026
+              Last updated: December 2026
             </p>
 
             <div className="space-y-8">
@@ -48,8 +48,10 @@ export default function LegalPage() {
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">Billing</h3>
                     <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Usage is metered per request and billed monthly. Budget guards can be configured to prevent
-                      overages. All prices are in USD and exclude applicable taxes unless stated otherwise.
+                      ApiTradeX is prepaid: you add credit to your balance in advance, and each API request is
+                      debited from that balance per token as it is used. There are no subscriptions or monthly
+                      invoices. Spend caps and alerts can be set per API key. All prices are in USD and exclude
+                      applicable taxes unless stated otherwise.
                     </p>
                   </div>
                 </div>
@@ -63,8 +65,9 @@ export default function LegalPage() {
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">Seller Ecosystem</h3>
                     <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Model sellers set their own pricing and earn a revenue share from inference traffic. Payouts
-                      are processed monthly and subject to platform fees.
+                      Sellers set their own prices and earn the share of each sale or request shown when they list.
+                      Sellers can request a payout of their earned balance at any time once it reaches $25; the amount
+                      is reserved immediately and paid in a weekly batch every Friday (UTC), after platform fees.
                     </p>
                   </div>
                 </div>
@@ -74,6 +77,22 @@ export default function LegalPage() {
                 <div className="flex items-start gap-3">
                   <div className="w-6 h-6 rounded-full bg-brand-100 dark:bg-brand-900/20 flex items-center justify-center text-slate-600 dark:text-slate-300 text-xs font-bold shrink-0 mt-0.5">
                     4
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Marketplace Purchases</h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                      Each marketplace listing is one seller&rsquo;s API key and can be bought once. The key is released
+                      to the buyer only after payment is confirmed, whether by card, USDC or order-number verification
+                      by our team. If a key is sold to another buyer before your payment is confirmed, we refund you.
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+              <section className="space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-6 h-6 rounded-full bg-brand-100 dark:bg-brand-900/20 flex items-center justify-center text-slate-600 dark:text-slate-300 text-xs font-bold shrink-0 mt-0.5">
+                    5
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">Acceptable Use</h3>
@@ -89,7 +108,7 @@ export default function LegalPage() {
               <section className="space-y-4">
                 <div className="flex items-start gap-3">
                   <div className="w-6 h-6 rounded-full bg-brand-100 dark:bg-brand-900/20 flex items-center justify-center text-slate-600 dark:text-slate-300 text-xs font-bold shrink-0 mt-0.5">
-                    5
+                    6
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">Limitation of Liability</h3>
@@ -111,6 +130,7 @@ export default function LegalPage() {
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Questions?</h4>
                   <p className="text-sm text-slate-600 dark:text-slate-400">
                     Contact us at <a href="mailto:founders@apitradex.com" className="text-brand-600 dark:text-brand-400 hover:underline">founders@apitradex.com</a> for questions about these terms.
+                    How we handle your data is explained in our <a href="/privacy" className="text-brand-600 dark:text-brand-400 hover:underline">Privacy Policy</a>.
                   </p>
                 </div>
               </div>

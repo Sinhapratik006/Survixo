@@ -94,14 +94,9 @@ export default function Navbar() {
               </Button>
             )}
             {authed === false && (
-              <>
-                <Button variant="outline" size="sm" onClick={() => router.push('/login')}>
-                  Sign in
-                </Button>
-                <Button size="sm" onClick={() => router.push('/signup')}>
-                  Start free
-                </Button>
-              </>
+              <Button variant="outline" size="sm" onClick={() => router.push('/login')}>
+                Sign in
+              </Button>
             )}
             {authed === null && <div className="w-40 h-[34px]" aria-hidden="true" />}
           </div>
@@ -146,14 +141,9 @@ export default function Navbar() {
                 </Button>
               )}
               {authed === false && (
-                <div className="grid grid-cols-2 gap-3">
-                  <Button variant="outline" className="w-full" onClick={() => { setIsOpen(false); router.push('/login'); }}>
-                    Sign in
-                  </Button>
-                  <Button className="w-full" onClick={() => { setIsOpen(false); router.push('/signup'); }}>
-                    Start free
-                  </Button>
-                </div>
+                <Button variant="outline" className="w-full" onClick={() => { setIsOpen(false); router.push('/login'); }}>
+                  Sign in
+                </Button>
               )}
             </div>
           </div>

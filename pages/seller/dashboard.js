@@ -191,6 +191,7 @@ export default function SellerDashboard() {
                       </span>
                       <Badge
                         variant={listing.status === 'ACTIVE' ? 'default' : 'secondary'}
+                        className={listing.status === 'SOLD' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : undefined}
                         size="sm"
                       >
                         {listing.status}

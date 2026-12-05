@@ -61,6 +61,14 @@ import { isListingSold } from '../services/orderFulfilment.js';
 
 export const marketplaceRouter = Router();
 
+/**
+ * Status to show for a listing. A bought key reads SOLD even when the row still
+ * says ACTIVE (listings sold before single-sale listings were never updated).
+ */
+function displayStatus(l: { status: string; isSold: boolean; buyerCount: number }): string {
+  return l.status !== 'ARCHIVED' && isListingSold(l) ? 'SOLD' : l.status;
+}
+
 /** Face value of the credits a listing represents, as a USD string. */
 function creditValueUsd(priceCents: number): string {
   return (creditValueCentsFromPrice(priceCents) / 100).toFixed(2);
@@ -72,7 +80,8 @@ const listQuery = z.object({
   search: z.string().max(100).optional(),
   minPrice: z.coerce.number().min(0).optional(),
   maxPrice: z.coerce.number().min(0).optional(),
-  sort: z.enum(['price', 'newest', 'popular']).default('newest'),
+  // The storefront sends price-low / price-high; 'price' is kept for older clients.
+  sort: z.enum(['price', 'price-low', 'price-high', 'newest', 'popular']).default('newest'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().optional(),
 });
@@ -93,15 +102,19 @@ marketplaceRouter.get('/listings', async (req, res) => {
       { description: { contains: q.search, mode: 'insensitive' } },
     ];
   }
+  // minPrice / maxPrice are in USD, as typed into the storefront filters.
   if (q.minPrice !== undefined || q.maxPrice !== undefined) {
-    (where as Record<string, unknown>).priceCents = {};
-    if (q.minPrice !== undefined) (where as Record<string, { gte?: number; lte?: number }>).priceCents.gte = q.minPrice;
-    if (q.maxPrice !== undefined) (where as Record<string, { gte?: number; lte?: number }>).priceCents.lte = q.maxPrice;
+    where.priceCents = {
+      ...(q.minPrice !== undefined ? { gte: Math.round(q.minPrice * 100) } : {}),
+      ...(q.maxPrice !== undefined ? { lte: Math.round(q.maxPrice * 100) } : {}),
+    };
   }
 
   const orderBy: Record<string, string> = {};
   switch (q.sort) {
-    case 'price': orderBy.priceCents = 'asc'; break;
+    case 'price':
+    case 'price-low': orderBy.priceCents = 'asc'; break;
+    case 'price-high': orderBy.priceCents = 'desc'; break;
     case 'newest': orderBy.createdAt = 'desc'; break;
     case 'popular': orderBy.buyerCount = 'desc'; break;
   }
@@ -156,6 +169,7 @@ marketplaceRouter.get('/listings/:id', async (req, res) => {
       priceUsd: (listing.priceCents / 100).toFixed(2),
       creditValueUsd: creditValueUsd(listing.priceCents),
       isSoldOut: isListingSold(listing),
+      status: displayStatus(listing),
       apiKeyEncrypted: undefined,
     },
   });
@@ -415,6 +429,10 @@ async function ownedListing(req: Request, id: string) {
 marketplaceRouter.patch('/listings/:id', requirePermission('seller:manage'), async (req, res) => {
   const body = parse(listingUpdateSchema, req.body);
   const listing = await ownedListing(req, String(req.params.id));
+  // The key now belongs to its buyer: no re-listing, pausing, re-pricing or rotating.
+  if (isListingSold(listing)) {
+    throw badRequest('This API key has been sold, so the listing can no longer be changed.', undefined, 'listing_sold');
+  }
 
   // A rotated key must pass the same health gate as a brand-new listing,
   // otherwise a seller could swap in garbage after the fact.
@@ -727,8 +745,8 @@ marketplaceRouter.get('/my-listings', async (req, res) => {
       title: l.title,
       priceUsd: (l.priceCents / 100).toFixed(2),
       creditValueUsd: creditValueUsd(l.priceCents),
-      status: l.status,
-      isSold: l.isSold,
+      status: displayStatus(l),
+      isSold: isListingSold(l),
       buyerCount: l.buyerCount,
       maxBuyers: l.maxBuyers,
       orderCount: l._count.orders,
@@ -757,6 +775,8 @@ marketplaceRouter.get('/my-listings/:id', async (req, res) => {
       apiKeyEncrypted: undefined,
       orderCount: _count.orders,
       isSoldOut: isListingSold(listing),
+      status: displayStatus(listing),
+      isSold: isListingSold(listing),
     },
   });
 });

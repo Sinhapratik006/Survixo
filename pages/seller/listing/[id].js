@@ -329,6 +329,7 @@ export default function SellerListingManagePage() {
 
   const isArchived = listing.status === 'ARCHIVED';
   const isPaused = listing.status === 'PAUSED';
+  const isSold = listing.status === 'SOLD' || Boolean(listing.isSold);
 
   return (
     <div className="min-h-screen bg-canvas dark:bg-navy-950">
@@ -351,7 +352,7 @@ export default function SellerListingManagePage() {
                   <h1 className="text-2xl font-bold text-slate-900 dark:text-white truncate">
                     {listing.title}
                   </h1>
-                  <Badge variant={isArchived ? 'secondary' : 'default'} size="sm">
+                  <Badge variant={isArchived || isSold ? 'secondary' : 'default'} size="sm">
                     {listing.status}
                   </Badge>
                 </div>
@@ -361,7 +362,7 @@ export default function SellerListingManagePage() {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                {!isArchived && (
+                {!isArchived && !isSold && (
                   <Button
                     variant="outline"
                     size="sm"

@@ -37,7 +37,7 @@ const columns = [
     title: 'Legal',
     links: [
       { name: 'Terms', href: '/legal' },
-      { name: 'Privacy', href: '/legal' },
+      { name: 'Privacy', href: '/privacy' },
     ],
   },
 ];
@@ -74,7 +74,6 @@ export default function Footer() {
 
         <div className="flex flex-wrap justify-between gap-3 pb-[26px] font-mono text-xs text-ink-faint">
           <span>&copy; {new Date().getFullYear()} ApiTradeX. All rights reserved.</span>
-          <span>SOC 2 Type II · GDPR</span>
         </div>
 
         <div className="giant pb-[30px] select-none" aria-hidden="true">

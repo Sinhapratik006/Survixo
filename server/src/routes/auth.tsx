@@ -11,7 +11,11 @@ import { createSession, clearSessionCookies, clientIp } from '../services/sessio
 import { createUserWithWorkspace, normalizeEmail } from '../services/users.js';
 import { OAUTH_COOKIE, beginGoogleFlow, decodeState, getGoogleGateway, resolveGoogleUser } from '../services/google.js';
 import { audit } from '../services/audit.js';
-import { safeEqual } from '../security/crypto.js';
+import { safeEqual, sha256Hex } from '../security/crypto.js';
+import { randomBytes } from 'node:crypto';
+import { store } from '../lib/store.js';
+import { mailConfigured, sendMail } from '../services/mailer.js';
+import { revokeAllSessions } from '../services/sessions.js';
 import { loginThrottle, recordLoginFailure, recordLoginSuccess } from '../security/loginThrottle.js';
 import { logger } from '../lib/logger.js';
 
@@ -141,4 +145,85 @@ authRouter.get('/google/callback', oauthLimiter, async (req, res) => {
     logger.error({ err }, 'google sign-in failed');
     return fail('google_error');
   }
+});
+
+// ───────────── Password reset by email ─────────────
+//
+// POST /api/auth/password/forgot { email }  -> emails a one-time link (valid 1 hour)
+// POST /api/auth/password/reset  { token, password }
+//
+// The forgot endpoint answers the same way whether or not the account exists,
+// and sends mail in the background so response time does not reveal it either.
+// Only a SHA-256 of the token is stored; using it deletes it, sets the new
+// password and signs the account out everywhere.
+
+const RESET_TTL_SECONDS = 60 * 60;
+const resetKey = (token: string) => `pwreset:${sha256Hex(token)}`;
+const forgotLimiter = rateLimit({ name: 'pw-forgot', windowSeconds: 900, max: 5, key: ipKey });
+const FORGOT_REPLY = {
+  ok: true,
+  message: 'If an account exists for that email, we have sent a link to reset its password. It expires in 1 hour.',
+};
+
+const forgotSchema = z.object({ email: z.string().trim().email().max(254) });
+const resetSchema = z.object({ token: z.string().min(20).max(200), password });
+
+async function sendResetEmail(email: string) {
+  const user = await prisma.user.findUnique({ where: { email }, select: { id: true, name: true, deletedAt: true } });
+  if (!user || user.deletedAt) return;
+  // At most 3 reset emails per address per hour, so the form can't be used to flood an inbox.
+  const sent = await store.incr(`pwreset-mail:${sha256Hex(email)}`, 3600);
+  if (sent > 3) return;
+
+  const token = randomBytes(32).toString('base64url');
+  await store.set(resetKey(token), user.id, RESET_TTL_SECONDS);
+  const link = `${env.APP_URL}/reset-password?token=${encodeURIComponent(token)}`;
+  const hello = user.name ? `Hi ${user.name},` : 'Hi,';
+  await sendMail({
+    to: email,
+    subject: 'Reset your ApiTradeX password',
+    text: [
+      hello,
+      '',
+      'Someone asked to reset the password for your ApiTradeX account. Open this link to choose a new one:',
+      link,
+      '',
+      'The link works once and expires in 1 hour. If you did not ask for this, ignore this email: your password stays the same.',
+    ].join('\n'),
+  });
+  await audit({ actorUserId: user.id, action: 'auth.password_reset.requested' });
+}
+
+authRouter.post('/password/forgot', forgotLimiter, async (req, res) => {
+  const { email } = parse(forgotSchema, req.body);
+  if (!mailConfigured()) {
+    throw new HttpError(
+      503,
+      'email_not_configured',
+      'Password reset by email is not available yet. Email founders@apitradex.com from your account address and we will help you in.',
+    );
+  }
+  void sendResetEmail(normalizeEmail(email)).catch((err) => logger.error({ err }, 'password reset email failed'));
+  res.json(FORGOT_REPLY);
+});
+
+authRouter.post('/password/reset', authLimiter, async (req, res) => {
+  const body = parse(resetSchema, req.body);
+  const key = resetKey(body.token);
+  const userId = await store.get(key);
+  if (!userId) throw new HttpError(400, 'invalid_reset_token', 'This reset link is invalid or has expired. Request a new one.');
+  await store.del(key);
+
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, deletedAt: true } });
+  if (!user || user.deletedAt) throw new HttpError(400, 'invalid_reset_token', 'This reset link is invalid or has expired. Request a new one.');
+
+  // Reaching this link proves control of the inbox, so the address counts as verified.
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash: await hashPassword(body.password), emailVerified: true },
+  });
+  const signedOut = await revokeAllSessions(user.id);
+  clearSessionCookies(res);
+  await audit({ actorUserId: user.id, action: 'auth.password_reset.completed', ip: clientIp(req), metadata: { sessionsRevoked: signedOut } });
+  res.json({ ok: true });
 });
