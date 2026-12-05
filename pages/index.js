@@ -53,7 +53,7 @@ const flow = [
 const enterprise = [
   { lbl: 'Controls', title: 'Budget guards', desc: 'Per-key spend caps and real-time alerts.' },
   { lbl: 'Access', title: 'SSO & roles', desc: 'Team keys with scoped permissions.' },
-  { lbl: 'Compliance', title: 'SOC 2 Type II', desc: 'GDPR & CCPA ready, audit logs included.' },
+  { lbl: 'Security', title: 'Audit trail & encryption', desc: 'Sensitive actions are logged; API keys are encrypted at rest.' },
   { lbl: 'Visibility', title: 'Live analytics', desc: 'Tokens, latency and cost per request.' },
 ];
 
@@ -110,7 +110,7 @@ function WayVisual({ kind }) {
         <span className="text-ink-faint"># drop-in for the OpenAI SDK</span>
         {'\n'}
         <span className="text-white">from</span> openai <span className="text-white">import</span> OpenAI
-        {'\n\n'}client = OpenAI({'\n'}  base_url=<span className="text-[#f0a77f]">"https://api.apitradex.local/v1"</span>,{'\n'}  api_key=<span className="text-[#f0a77f]">"atx_..."</span>,{'\n'}){'\n'}client.chat.completions.create({'\n'}  model=<span className="text-[#f0a77f]">"gpt-5"</span>, messages=[...]{'\n'})
+        {'\n\n'}client = OpenAI({'\n'}  base_url=<span className="text-[#f0a77f]">"https://api.apitradex.com/v1"</span>,{'\n'}  api_key=<span className="text-[#f0a77f]">"nxv_..."</span>,{'\n'}){'\n'}client.chat.completions.create({'\n'}  model=<span className="text-[#f0a77f]">"gpt-5"</span>, messages=[...]{'\n'})
       </pre>
     );
   }
@@ -234,17 +234,6 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen text-ink">
-      <div className="flex justify-center items-center gap-3.5 px-4 py-[9px] bg-black border-b border-line text-[13.5px] text-center">
-        <span className="w-[7px] h-[7px] bg-brand-500 inline-block shrink-0" />
-        <span>Public beta: every new account gets free credits to try any model.</span>
-        <Link
-          href="/models"
-          className="hidden md:inline-block font-mono text-xs uppercase tracking-[0.05em] border border-line-2 px-2 py-[3px] hover:text-ink text-ink-2"
-        >
-          See prices
-        </Link>
-      </div>
-
       <Navbar />
 
       <main id="main" className="container-page">
@@ -597,7 +586,6 @@ export default function HomePage() {
             <p className="mt-2 font-mono text-[13.5px] text-ink-muted">Free credits on signup. No card required.</p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Button onClick={() => router.push('/signup')}>Start free →</Button>
             <Button variant="outline" onClick={() => router.push('/docs')}>
               Read the docs
             </Button>

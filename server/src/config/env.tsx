@@ -62,6 +62,14 @@ const schema = z
     PRIVATE_ENDPOINT_ALLOWLIST: csv,
     ADMIN_EMAILS: csv,
 
+    // Outgoing email (password resets). SMTP works with any provider, e.g.
+    // Zoho Mail: SMTP_HOST=smtp.zoho.com SMTP_PORT=465 with an app password.
+    SMTP_HOST: z.string().trim().optional(),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(465),
+    SMTP_USER: z.string().trim().optional(),
+    SMTP_PASS: z.string().optional(),
+    EMAIL_FROM: z.string().trim().optional(),
+
     // Per-IP request cap on sign-in/sign-up endpoints (all attempts, success or not).
     AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(20),
     // Brute-force lockout: only FAILED password logins count; success resets the email bucket.

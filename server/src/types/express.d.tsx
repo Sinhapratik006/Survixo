@@ -8,6 +8,8 @@ declare global {
         sessionId: string;
         csrfTokenHash: string;
       };
+      /** Set when a session cookie was present but the lookup threw (e.g. database unreachable). */
+      sessionError?: unknown;
       org?: { id: string; role: OrgRole };
       apiKeyAuth?: {
         id: string;

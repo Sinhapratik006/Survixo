@@ -82,9 +82,9 @@ export default function LoginPage() {
                 <input type="checkbox" className="rounded border-slate-300 dark:border-navy-600 text-slate-600 focus:ring-brand-500" />
                 Remember me
               </label>
-              <a href="#" className="text-sm text-slate-600 dark:text-slate-300 font-medium hover:underline transition-colors">
+              <Link href="/forgot-password" className="text-sm text-slate-600 dark:text-slate-300 font-medium hover:underline transition-colors">
                 Forgot password?
-              </a>
+              </Link>
             </div>
             <Button type="submit" className="w-full py-3 text-base" disabled={loading}>
               {loading ? 'Signing in…' : 'Sign in'} <ArrowRight className="w-4 h-4" />

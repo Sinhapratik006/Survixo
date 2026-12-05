@@ -83,7 +83,7 @@ export default function BuyerMarketplacePage() {
       if (checkingAuth) return;
       setLoading(true);
       try {
-        const res = await api.get('/api/marketplace/listings?search=' + search + '&minPrice=' + minPrice + '&maxPrice=' + maxPrice + '&sort=' + sortBy + (cursor ? '&cursor=' + cursor : ''));
+        const res = await api.get('/api/marketplace/listings?search=' + encodeURIComponent(search) + '&minPrice=' + minPrice + '&maxPrice=' + maxPrice + '&sort=' + sortBy + (cursor ? '&cursor=' + cursor : ''));
         if (!cancelled) {
           setKeys(res.data.data || []);
           // Handle pagination info if needed

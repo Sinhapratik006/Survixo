@@ -17,4 +17,5 @@ Key facts:
 
 ## Optional
 
-- [Terms and privacy](https://www.apitradex.com/legal)
+- [Terms of service](https://www.apitradex.com/legal)
+- [Privacy policy](https://www.apitradex.com/privacy)

@@ -59,7 +59,7 @@ const DOCS_ABOUT = {
   title: 'ApiTradeX API at a glance',
   intro: 'The ApiTradeX API is OpenAI-compatible. If your code already uses an OpenAI SDK, you only change the base URL and the API key; request and response formats for chat completions, streaming and tool calls stay the same.',
   items: [
-    { q: 'What is the base URL?', a: 'Send requests to the /v1 path on apitradex.com, for example POST /v1/chat/completions, with your ApiTradeX key in the Authorization: Bearer header.' },
+    { q: 'What is the base URL?', a: 'Use https://api.apitradex.com/v1 as the base URL, for example POST https://api.apitradex.com/v1/chat/completions, with your ApiTradeX key (nxv_...) in the Authorization: Bearer header.' },
     { q: 'How do I choose a model?', a: 'Pass any model id from the Models page in the model field. ApiTradeX routes the request to the cheapest seller offer for that model that is healthy and meets your latency budget.' },
     { q: 'What happens if a seller fails?', a: 'The router retries the next eligible offer automatically. Failed attempts are never charged; you pay only for the tokens of the request that succeeds.' },
     { q: 'How do I control spend?', a: 'Every API key can have a hard spend cap and alerts. Usage is debited per token from a prepaid balance, and the Usage page shows tokens, latency and cost per request.' },
