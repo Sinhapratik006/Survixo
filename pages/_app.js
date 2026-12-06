@@ -4,6 +4,7 @@ import { useRouter } from 'next/router';
 import { api } from '../lib/api.js';
 import { isPublicPath } from '../lib/authGate.js';
 import Seo from '../components/Seo.js';
+import LaunchCurtain from '../components/LaunchCurtain.js'; // TEMPORARY: remove at launch
 
 function GateSpinner() {
   return (
@@ -50,6 +51,15 @@ export default function MyApp({ Component, pageProps }) {
 
   // <Seo> renders even while the gate spinner shows, so every page's static
   // HTML carries its title/description/robots tags.
+  // TEMPORARY: pre-launch curtain covers every page. Remove at launch.
+  return (
+    <>
+      <Seo jsonLd={Component.jsonLd} />
+      <LaunchCurtain />
+    </>
+  );
+
+  // eslint-disable-next-line no-unreachable
   return (
     <>
       <Seo jsonLd={Component.jsonLd} />
