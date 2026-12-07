@@ -3,11 +3,23 @@ import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import Button from '../../components/Button';
 import { cn } from '../../components/lib/cn.js';
-import { Eye, EyeOff, KeyRound, Send, Trash2, RefreshCw, CheckCircle2, XCircle, Loader2, ExternalLink, Settings2, Unplug, ShoppingBag } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Send, Trash2, RefreshCw, CheckCircle2, XCircle, Loader2, ExternalLink, Settings2, Unplug, ShoppingBag, MessageSquare, Image as ImageIcon, Clapperboard, History, Plus, X } from 'lucide-react';
+import { chatTitle, deleteAllChats, deleteChat, fromStorage, getChat, getLastChatId, listChats, newId, saveChat, setLastChatId } from '../../lib/chatHistory.js';
+import { CopyButton, ImageResult, MessageContent, PreviewModal, VideoResult } from '../../components/PlaygroundContent.js';
+
+import { api, formatTokens } from '../../lib/api.js';
 
 /** Purchased marketplace keys appear as providers with this id prefix. */
 const PURCHASED = 'purchased:';
-import { api, formatTokens } from '../../lib/api.js';
+
+/** What the prompt box makes: a chat reply, an image or a video. */
+const KINDS = [
+  ['chat', 'Chat', MessageSquare],
+  ['image', 'Image', ImageIcon],
+  ['video', 'Video', Clapperboard],
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const label = 'block font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted';
 const field = 'block w-full min-w-0 border px-3 text-sm text-ink placeholder:text-ink-faint bg-[#070707] border-line-2 hover:border-ink-faint focus:outline-none focus:border-ink-2 transition-colors';
@@ -65,7 +77,31 @@ export default function PlaygroundPage() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [pageError, setPageError] = useState('');
+  const [kind, setKind] = useState('chat'); // 'chat' | 'image' | 'video'
+  const [mediaModels, setMediaModels] = useState({}); // providerId -> { image, video }
+  const [mediaError, setMediaError] = useState({}); // providerId -> message
+  const [mediaPick, setMediaPick] = useState({}); // `${providerId}:${kind}` -> model id
+  const [loadingMedia, setLoadingMedia] = useState(false);
+  const [aspect, setAspect] = useState('square');
+  const [seconds, setSeconds] = useState(4);
+  const [preview, setPreview] = useState(null); // HTML document shown in the preview frame
   const chatRef = useRef(null);
+  const alive = useRef(true);
+  useEffect(() => () => {
+    alive.current = false;
+  }, []);
+
+  // ── Saved chats (kept in this browser, per signed-in user) ──
+  const [userId, setUserId] = useState(null);
+  const [chatId, setChatId] = useState(() => newId());
+  const [chats, setChats] = useState([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const chatIdRef = useRef(chatId);
+  chatIdRef.current = chatId;
+  const createdAt = useRef(Date.now());
+  const loadedMessages = useRef(messages); // what was last loaded, so opening a chat doesn't re-save it
+  const following = useRef(new Set()); // video messages already being polled
 
   const isPurchased = providerId.startsWith(PURCHASED);
   const purchasedEntry = isPurchased ? purchased.find((x) => PURCHASED + x.id === providerId) : null;
@@ -81,6 +117,11 @@ export default function PlaygroundPage() {
     return q ? providerModels.filter((m) => `${m.id} ${m.name}`.toLowerCase().includes(q)) : providerModels;
   }, [providerModels, modelFilter]);
   const modelInfo = providerModels.find((m) => m.id === model);
+  const kindModels = kind === 'chat' ? providerModels : (mediaModels[providerId]?.[kind] ?? []);
+  const mediaModel = kind === 'chat' ? '' : (mediaPick[`${providerId}:${kind}`] ?? kindModels[0]?.id ?? '');
+  const activeModel = kind === 'chat' ? model : mediaModel;
+  const apiBase = isPurchased ? '/api/playground/purchased' : '/api/playground/byok';
+  const keyRef = () => (isPurchased ? { id: providerId.slice(PURCHASED.length) } : { provider: providerId });
 
   const loadProviders = async () => {
     try {
@@ -133,7 +174,8 @@ export default function PlaygroundPage() {
       }
       if (!list?.length) return;
       const first = list.find((p) => p.connected) ?? list[0];
-      if (first) setProviderId(first.id);
+      // A reopened chat may already have chosen its provider.
+      if (first) setProviderId((cur) => cur || first.id);
     });
   }, []);
 
@@ -179,6 +221,27 @@ export default function PlaygroundPage() {
     if (isConnected && !models[providerId]) void refreshModels(providerId);
   }, [providerId, isConnected]);
 
+  // Image and video models are listed the first time Image or Video is chosen for a key.
+  const loadMedia = async (id, force = false) => {
+    if (!force && mediaModels[id]) return;
+    setLoadingMedia(true);
+    setMediaError((s) => ({ ...s, [id]: '' }));
+    try {
+      const ref = id.startsWith(PURCHASED) ? { id: id.slice(PURCHASED.length) } : { provider: id };
+      const res = await api.post(`${id.startsWith(PURCHASED) ? '/api/playground/purchased' : '/api/playground/byok'}/media/models`, ref, { timeoutMs: 30000 });
+      if (res.data.valid) setMediaModels((s) => ({ ...s, [id]: res.data.models }));
+      else setMediaError((s) => ({ ...s, [id]: res.data.error?.message || 'Could not list image and video models.' }));
+    } catch (e) {
+      setMediaError((s) => ({ ...s, [id]: e.message || 'Could not list image and video models.' }));
+    } finally {
+      setLoadingMedia(false);
+    }
+  };
+
+  useEffect(() => {
+    if (kind !== 'chat' && isConnected && providerId) void loadMedia(providerId);
+  }, [kind, providerId, isConnected]);
+
   // Keep the newest message in view by scrolling the chat box only, never the
   // whole page (scrollIntoView also moved the window).
   useEffect(() => {
@@ -221,9 +284,11 @@ export default function PlaygroundPage() {
   const send = async (e) => {
     e?.preventDefault();
     const text = draft.trim();
-    if (!text || !model || sending) return;
-    const history = [...messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })), { role: 'user', content: text }];
-    setMessages((m) => [...m, { role: 'user', content: text }]);
+    if (!text || !activeModel || sending) return;
+    if (kind !== 'chat') return generateMedia(text);
+    // Only chat turns go back to the model; images and videos are not part of the conversation.
+    const history = [...messages.filter((m) => !m.error && !m.kind).map((m) => ({ role: m.role, content: m.content })), { role: 'user', content: text }];
+    setMessages((m) => [...m, { id: newId(), role: 'user', content: text }]);
     setDraft('');
     setSending(true);
     const t = Number(temperature);
@@ -242,17 +307,224 @@ export default function PlaygroundPage() {
       );
       const d = res.data;
       const base = { providerLabel: provider?.label, model: d.model || d.requestedModel, latencyMs: d.latencyMs };
-      if (d.ok) setMessages((m) => [...m, { role: 'assistant', content: d.content || '(empty response)', reasoning: d.reasoning, usage: d.usage, finishReason: d.finishReason, ...base }]);
+      if (d.ok) setMessages((m) => [...m, { id: newId(), role: 'assistant', content: d.content || '(empty response)', reasoning: d.reasoning, usage: d.usage, finishReason: d.finishReason, ...base }]);
       else {
-        setMessages((m) => [...m, { role: 'assistant', error: d.error, content: d.error?.message, ...base }]);
+        setMessages((m) => [...m, { id: newId(), role: 'assistant', error: d.error, content: d.error?.message, ...base }]);
         if (d.error?.code === 'invalid_key') setKeyStatus((s) => ({ ...s, [providerId]: { status: 'invalid', error: d.error.message } }));
       }
     } catch (err) {
-      setMessages((m) => [...m, { role: 'assistant', error: { code: err.code, message: err.message }, content: err.message, providerLabel: provider?.label, model }]);
+      setMessages((m) => [...m, { id: newId(), role: 'assistant', error: { code: err.code, message: err.message }, content: err.message, providerLabel: provider?.label, model }]);
     } finally {
       setSending(false);
     }
   };
+
+  /** Change one message, in the open chat or (if the user has moved on) in its saved copy. */
+  const updateMessage = async (chatOf, id, patch) => {
+    if (chatIdRef.current === chatOf) {
+      setMessages((list) => list.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+      return;
+    }
+    if (!userId) return;
+    try {
+      const saved = await getChat(userId, chatOf);
+      if (saved) await saveChat({ ...saved, messages: saved.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
+      setChats(await listChats(userId));
+    } catch {
+      /* history unavailable */
+    }
+  };
+
+  const refreshChats = async (uid = userId) => {
+    if (!uid) return;
+    try {
+      setChats(await listChats(uid));
+    } catch (e) {
+      setHistoryError(e.message || 'Chat history is not available in this browser.');
+    }
+  };
+
+  /** Pick up polling for videos that were still being made when the chat was saved. */
+  const resumeVideos = (chatOf, list) => {
+    for (const m of list) {
+      if (m.kind === 'video' && m.video?.id && !m.video.blob && !m.error && m.follow) {
+        void followVideo(chatOf, m.id, m.follow.base, m.follow.ref, m.video, m.providerLabel, m.model, Date.now());
+      }
+    }
+  };
+
+  const showChat = (id, list, created = Date.now()) => {
+    for (const m of messages) if (m.video?.url) URL.revokeObjectURL(m.video.url);
+    loadedMessages.current = list;
+    createdAt.current = created;
+    chatIdRef.current = id;
+    setChatId(id);
+    setMessages(list);
+  };
+
+  const openChat = async (id, uid = userId) => {
+    if (sending || !uid) return;
+    try {
+      const saved = await getChat(uid, id);
+      if (!saved) return;
+      const list = fromStorage(saved.messages);
+      showChat(saved.id, list, saved.createdAt);
+      setLastChatId(uid, saved.id);
+      if (saved.mode) setMode(saved.mode);
+      if (saved.providerId) setProviderId(saved.providerId);
+      if (saved.kind) setKind(saved.kind);
+      setShowHistory(false);
+      resumeVideos(saved.id, list);
+    } catch (e) {
+      setHistoryError(e.message || 'Could not open this chat.');
+    }
+  };
+
+  const newChat = () => {
+    if (sending) return;
+    showChat(newId(), []);
+    if (userId) setLastChatId(userId, null);
+    setShowHistory(false);
+  };
+
+  const removeChat = async (id) => {
+    if (!userId) return;
+    await deleteChat(userId, id).catch(() => undefined);
+    if (id === chatId) newChat();
+    await refreshChats();
+  };
+
+  const removeAllChats = async () => {
+    if (!userId || !window.confirm('Delete all saved chats in this browser?')) return;
+    await deleteAllChats(userId).catch(() => undefined);
+    newChat();
+    await refreshChats();
+  };
+
+  // Find out who is signed in, then reopen their last chat.
+  useEffect(() => {
+    const fromMarketplace = new URLSearchParams(window.location.search).get('purchase');
+    api
+      .get('/api/auth/me')
+      .then(async (r) => {
+        const uid = r.data?.user?.id;
+        if (!uid) return;
+        setUserId(uid);
+        await refreshChats(uid);
+        const last = getLastChatId(uid);
+        if (last && !fromMarketplace) await openChat(last, uid);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  // Save the open chat whenever it changes.
+  useEffect(() => {
+    if (!userId || !messages.length || messages === loadedMessages.current) return undefined;
+    const t = setTimeout(async () => {
+      try {
+        await saveChat({
+          id: chatId,
+          userId,
+          title: chatTitle(messages),
+          providerId,
+          mode,
+          kind,
+          createdAt: createdAt.current,
+          updatedAt: Date.now(),
+          messages,
+        });
+        setLastChatId(userId, chatId);
+        setChats(await listChats(userId));
+        setHistoryError('');
+      } catch (e) {
+        setHistoryError(e?.name === 'QuotaExceededError' ? 'Browser storage is full. Delete some old chats.' : 'This chat could not be saved.');
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [messages, userId, chatId]);
+
+  /** Make an image, or start a video and follow it until it is ready. */
+  const generateMedia = async (text) => {
+    const base = apiBase;
+    const ref = keyRef();
+    const what = kind;
+    const used = mediaModel;
+    const label = provider?.label;
+    const chatOf = chatIdRef.current;
+    setMessages((m) => [...m, { id: newId(), role: 'user', content: text, kind: what }]);
+    setDraft('');
+    setSending(true);
+    const started = Date.now();
+    try {
+      if (what === 'image') {
+        const res = await api.post(`${base}/image`, { ...ref, model: used, prompt: text, aspect }, { timeoutMs: 190000 });
+        const d = res.data;
+        const meta = { providerLabel: label, model: used, latencyMs: d.latencyMs };
+        setMessages((m) => [
+          ...m,
+          d.ok
+            ? { id: newId(), role: 'assistant', kind: 'image', images: d.images, ...meta }
+            : { id: newId(), role: 'assistant', kind: 'image', error: d.error, content: d.error?.message, ...meta },
+        ]);
+        return;
+      }
+      const res = await api.post(`${base}/video`, { ...ref, model: used, prompt: text, aspect, seconds: Number(seconds) || undefined }, { timeoutMs: 70000 });
+      const d = res.data;
+      const id = newId();
+      if (!d.ok) {
+        setMessages((m) => [...m, { id, role: 'assistant', kind: 'video', error: d.error, content: d.error?.message, providerLabel: label, model: used }]);
+        return;
+      }
+      // `follow` lets a reopened chat resume checking on the video.
+      setMessages((m) => [...m, { id, role: 'assistant', kind: 'video', video: d.job, follow: { base, ref }, providerLabel: label, model: used }]);
+      setSending(false);
+      void followVideo(chatOf, id, base, ref, d.job, label, used, started);
+    } catch (err) {
+      setMessages((m) => [...m, { id: newId(), role: 'assistant', kind: what, error: { code: err.code, message: err.message }, content: err.message, providerLabel: label, model: used }]);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const followVideo = async (chatOf, id, base, ref, job, label, used, started) => {
+    if (following.current.has(id)) return;
+    following.current.add(id);
+    try {
+      await pollVideo(chatOf, id, base, ref, job, label, used, started);
+    } finally {
+      following.current.delete(id);
+    }
+  };
+
+  const pollVideo = async (chatOf, id, base, ref, job, label, used, started) => {
+    let current = job;
+    // Poll for up to 15 minutes.
+    for (let i = 0; i < 180 && alive.current && current.status !== 'done' && current.status !== 'failed'; i++) {
+      await sleep(5000);
+      try {
+        const res = await api.post(`${base}/video/status`, { ...ref, job: job.id });
+        if (res.data.ok) {
+          current = res.data.job;
+          await updateMessage(chatOf, id, { video: current });
+        }
+      } catch {
+        /* transient: try again */
+      }
+    }
+    if (!alive.current) return;
+    const fail = (message) => updateMessage(chatOf, id, { error: { code: 'video_failed', message }, content: message, follow: undefined });
+    if (current.status === 'failed') return fail(current.error || 'Video generation failed.');
+    if (current.status !== 'done') return fail('The video is taking too long. Try again later.');
+    try {
+      const res = await api.post(`${base}/video/content`, { ...ref, job: job.id }, { responseType: 'blob', timeoutMs: 130000 });
+      const blob = res.data;
+      const open = chatIdRef.current === chatOf;
+      await updateMessage(chatOf, id, { video: { ...current, blob, url: open ? URL.createObjectURL(blob) : undefined }, follow: undefined, latencyMs: Date.now() - started, providerLabel: label, model: used });
+    } catch (err) {
+      fail(err.message || 'The video could not be downloaded.');
+    }
+  };
+
 
   return (
     <div className="min-h-screen text-ink">
@@ -260,7 +532,7 @@ export default function PlaygroundPage() {
       <main className="container-page py-8">
         <div className="mb-6">
           <h1 className="text-[28px] font-bold tracking-[-0.03em]">AI API Playground</h1>
-          <p className="mt-1 text-sm text-ink-muted">Chat with a key you bought on the marketplace, or bring your own provider key. Bought keys work only here; the seller&rsquo;s real key never reaches your browser.</p>
+          <p className="mt-1 text-sm text-ink-muted">Chat, make images and videos, and preview websites with a key you bought on the marketplace or your own provider key. Bought keys work only here; the seller&rsquo;s real key never reaches your browser.</p>
           {pageError && <p className="mt-2 font-mono text-xs text-rose-400">{pageError}</p>}
         </div>
 
@@ -408,7 +680,59 @@ export default function PlaygroundPage() {
             </div>
             )}
 
-            {connected && (
+            {connected && kind !== 'chat' && (
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className={label}>{kind === 'image' ? 'Image model' : 'Video model'} {kindModels.length ? `(${kindModels.length})` : ''}</span>
+                  <button type="button" onClick={() => loadMedia(providerId, true)} className="text-ink-faint hover:text-ink" aria-label="Refresh models" disabled={loadingMedia}>
+                    <RefreshCw className={cn('h-3.5 w-3.5', loadingMedia && 'animate-spin')} />
+                  </button>
+                </div>
+                <select
+                  value={mediaModel}
+                  onChange={(e) => setMediaPick((s) => ({ ...s, [`${providerId}:${kind}`]: e.target.value }))}
+                  className={cn(field, 'mt-2 h-[42px] font-mono text-xs')}
+                  disabled={!kindModels.length}
+                >
+                  {!kindModels.length && <option>{loadingMedia ? 'Loading models…' : `No ${kind} models for this key`}</option>}
+                  {kindModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.id}
+                    </option>
+                  ))}
+                </select>
+                {mediaError[providerId] && <p className="mt-2 font-mono text-[11px] leading-snug text-rose-400">{mediaError[providerId]}</p>}
+                {!loadingMedia && !mediaError[providerId] && mediaModels[providerId] && !kindModels.length && (
+                  <p className="mt-2 font-mono text-[10.5px] leading-snug text-ink-faint">
+                    {kind === 'image'
+                      ? 'This key has no image models. OpenAI (gpt-image, DALL·E), Google Gemini (Imagen, Gemini image), xAI and OpenRouter keys can make images.'
+                      : 'This key has no video models. OpenAI (Sora) and Google Gemini (Veo) keys can make videos.'}
+                  </p>
+                )}
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <label>
+                    <span className={label}>Shape</span>
+                    <select value={aspect} onChange={(e) => setAspect(e.target.value)} className={cn(field, 'mt-1.5 h-[34px] text-xs')}>
+                      <option value="square">{kind === 'video' ? 'Landscape' : 'Square'}</option>
+                      <option value="landscape">Landscape</option>
+                      <option value="portrait">Portrait</option>
+                    </select>
+                  </label>
+                  {kind === 'video' && (
+                    <label>
+                      <span className={label}>Seconds</span>
+                      <select value={seconds} onChange={(e) => setSeconds(e.target.value)} className={cn(field, 'mt-1.5 h-[34px] text-xs')}>
+                        {[4, 8, 12].map((n) => (
+                          <option key={n} value={n}>{n}s</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {connected && kind === 'chat' && (
               <div>
                 <div className="flex items-center justify-between">
                   <span className={label}>Model {providerModels.length ? `(${providerModels.length})` : ''}</span>
@@ -469,26 +793,98 @@ export default function PlaygroundPage() {
 
           {/* ── Chat ── */}
           <section className="border border-line-2 bg-[#0a0a0a] flex flex-col h-[calc(100vh-220px)] min-h-[480px]">
-            <div className="flex items-center justify-between border-b border-line-2 px-4 py-2.5">
-              <span className="font-mono text-xs text-ink-muted truncate">{model ? `${provider?.label} / ${model}` : 'Connect a key and pick a model'}</span>
-              <Button variant="ghost" size="sm" onClick={() => setMessages([])} disabled={!messages.length || sending}>
-                <Trash2 className="h-3.5 w-3.5" /> Clear
-              </Button>
+            <div className="flex items-center justify-between gap-3 border-b border-line-2 px-4 py-2.5">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex shrink-0 border border-line-2" role="tablist" aria-label="Output">
+                  {KINDS.map(([id, text, Icon]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={kind === id}
+                      onClick={() => setKind(id)}
+                      className={cn(
+                        'flex items-center gap-1.5 px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors',
+                        kind === id ? 'bg-ink text-[#0a0a0a]' : 'text-ink-muted hover:text-ink',
+                      )}
+                    >
+                      <Icon className="h-3.5 w-3.5" /> {text}
+                    </button>
+                  ))}
+                </div>
+                <span className="font-mono text-xs text-ink-muted truncate">{activeModel ? `${provider?.label} / ${activeModel}` : 'Connect a key and pick a model'}</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button variant="ghost" size="sm" onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} disabled={!userId}>
+                  <History className="h-3.5 w-3.5" /> History{chats.length ? ` (${chats.length})` : ''}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={newChat} disabled={!messages.length || sending}>
+                  <Plus className="h-3.5 w-3.5" /> New chat
+                </Button>
+              </div>
             </div>
 
+            {historyError && <p className="border-b border-line-2 px-4 py-1.5 font-mono text-[11px] text-rose-400">{historyError}</p>}
+            <div className="relative flex-1 min-h-0 flex flex-col">
+            {showHistory && (
+              <div className="absolute inset-y-0 right-0 z-10 flex w-full max-w-[340px] flex-col border-l border-line-2 bg-[#0a0a0a] shadow-2xl">
+                <div className="flex items-center justify-between border-b border-line-2 px-3 py-2">
+                  <span className={label}>Saved chats</span>
+                  <button type="button" onClick={() => setShowHistory(false)} className="text-ink-faint hover:text-ink" aria-label="Close history">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto">
+                  {!chats.length && <p className="px-3 py-4 text-xs text-ink-faint">No saved chats yet. Chats are saved automatically as you go.</p>}
+                  {chats.map((c) => (
+                    <div key={c.id} className={cn('group flex items-start gap-2 border-b border-line px-3 py-2.5', c.id === chatId ? 'bg-[#141414]' : 'hover:bg-[#111]')}>
+                      <button type="button" onClick={() => openChat(c.id)} disabled={sending} className="min-w-0 flex-1 text-left">
+                        <div className="truncate text-[13px] text-ink-2">{c.title}</div>
+                        <div className="mt-0.5 font-mono text-[10.5px] text-ink-faint">
+                          {new Date(c.updatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {c.count} msg
+                        </div>
+                      </button>
+                      <button type="button" onClick={() => removeChat(c.id)} className="mt-0.5 text-ink-faint hover:text-rose-400" aria-label={`Delete chat ${c.title}`}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-line-2 px-3 py-2 font-mono text-[10.5px] leading-snug text-ink-faint">
+                  Saved in this browser only, for your account.
+                  {chats.length > 0 && (
+                    <button type="button" onClick={removeAllChats} className="ml-2 uppercase text-ink-muted hover:text-rose-400">
+                      Delete all
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             <div ref={chatRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
               {!messages.length && (
                 <div className="h-full flex items-center justify-center text-center text-sm text-ink-faint">
-                  {model ? 'Ask anything. Responses come live from the selected model.' : 'Add an API key on the left to start chatting.'}
+                  {!activeModel
+                    ? kind === 'chat'
+                      ? 'Add an API key on the left to start chatting.'
+                      : `Pick a ${kind} model on the left. Not every key can make ${kind === 'image' ? 'images' : 'videos'}.`
+                    : kind === 'image'
+                      ? 'Describe the image you want.'
+                      : kind === 'video'
+                        ? 'Describe the video you want. It can take a few minutes.'
+                        : 'Ask anything. Ask for a website and press Preview on the code to see it.'}
                 </div>
               )}
               {messages.map((m, i) =>
                 m.role === 'user' ? (
-                  <div key={i} className="flex justify-end">
-                    <div className="max-w-[85%] border border-line-2 bg-[#141414] px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words">{m.content}</div>
+                  <div key={m.id ?? i} className="flex flex-col items-end">
+                    <div className="max-w-[85%] border border-line-2 bg-[#141414] px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words">
+                      {m.kind && <span className="mr-2 font-mono text-[10px] uppercase text-ink-faint">{m.kind}</span>}
+                      {m.content}
+                    </div>
+                    <CopyButton text={m.content} className="mt-1" />
                   </div>
                 ) : (
-                  <div key={i} className="max-w-[92%]">
+                  <div key={m.id ?? i} className="max-w-[92%]">
                     {m.error ? (
                       <div className="border border-rose-500/40 bg-rose-500/5 px-3.5 py-2.5">
                         <div className="font-mono text-[11px] uppercase tracking-[0.06em] text-rose-400">API error{m.error.code ? ` · ${m.error.code}` : ''}</div>
@@ -502,18 +898,29 @@ export default function PlaygroundPage() {
                             <div className="mt-1.5 whitespace-pre-wrap">{m.reasoning}</div>
                           </details>
                         )}
-                        <div className="text-sm leading-relaxed text-ink-2 whitespace-pre-wrap break-words">{m.content}</div>
+                        {m.kind === 'image' ? (
+                          <ImageResult images={m.images || []} />
+                        ) : m.kind === 'video' ? (
+                          <VideoResult video={m.video || {}} />
+                        ) : (
+                          <MessageContent text={m.content} onPreview={setPreview} />
+                        )}
                       </>
                     )}
-                    <Meta m={m} />
+                    <div className="flex items-end justify-between gap-3">
+                      <Meta m={m} />
+                      {!m.kind && !m.error && <CopyButton text={m.content} label="Copy reply" className="shrink-0" />}
+                    </div>
                   </div>
                 ),
               )}
               {sending && (
                 <div className="flex items-center gap-2 font-mono text-xs text-ink-faint">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Waiting for {model}…
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> {kind === 'image' ? `Making an image with ${activeModel}…` : kind === 'video' ? `Starting a video with ${activeModel}…` : `Waiting for ${activeModel}…`}
                 </div>
               )}
+            </div>
+
             </div>
 
             <form onSubmit={send} className="border-t border-line-2 p-3 flex gap-2 items-end">
@@ -527,17 +934,26 @@ export default function PlaygroundPage() {
                   }
                 }}
                 rows={2}
-                placeholder={model ? 'Message… (Enter to send, Shift+Enter for a new line)' : 'Select a model first'}
-                disabled={!model}
+                placeholder={
+                  !activeModel
+                    ? 'Select a model first'
+                    : kind === 'image'
+                      ? 'Describe an image… (Enter to create)'
+                      : kind === 'video'
+                        ? 'Describe a video… (Enter to create)'
+                        : 'Message… (Enter to send, Shift+Enter for a new line)'
+                }
+                disabled={!activeModel}
                 className={cn(field, 'py-2 resize-none flex-1')}
               />
-              <Button type="submit" disabled={!model || !draft.trim() || sending} className="h-[58px]">
+              <Button type="submit" disabled={!activeModel || !draft.trim() || sending} className="h-[58px]">
                 <Send className="h-4 w-4" />
               </Button>
             </form>
           </section>
         </div>
       </main>
+      {preview && <PreviewModal doc={preview} onClose={() => setPreview(null)} />}
       <Footer />
     </div>
   );

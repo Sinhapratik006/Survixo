@@ -5,6 +5,7 @@ import { parse } from '../middleware/error.js';
 import { rateLimit, userKey } from '../middleware/rateLimit.js';
 import { deadline } from '../security/ssrf.js';
 import { ByokError } from '../services/byok/providers.js';
+import { mountMediaRoutes } from './playgroundMedia.js';
 import { listPlaygroundKeys, playgroundKeyFor, PlaygroundKeyError, resolvePlaygroundKey } from '../services/playgroundAccess.js';
 
 /**
@@ -92,4 +93,12 @@ purchasedPlaygroundRouter.post('/chat', chatLimiter, async (req, res) => {
   } finally {
     t.clear();
   }
+});
+
+/** Image and video generation with a purchased key (the seller's key stays on the server). */
+mountMediaRoutes(purchasedPlaygroundRouter, ref, async (req, body) => {
+  const b = body as { key?: string; id?: string };
+  if (!b.key && !b.id) throw badRequest('Choose a purchased key');
+  const a = await access(b, req.auth!.user.id);
+  return { adapter: a.adapter, apiKey: a.apiKey, scope: `order:${a.orderId}` };
 });

@@ -6,6 +6,7 @@ import { rateLimit, userKey } from '../middleware/rateLimit.js';
 import { deadline } from '../security/ssrf.js';
 import { BYOK_PROVIDERS, ByokError, getByokProvider } from '../services/byok/providers.js';
 import { deleteByokKey, getByokKeyInfo, loadByokKey, saveByokKey } from '../services/byok/keys.js';
+import { mountMediaRoutes } from './playgroundMedia.js';
 
 /**
  * Bring-your-own-key playground: users connect their own provider API key and
@@ -123,4 +124,12 @@ byokRouter.post('/chat', chatLimiter, async (req, res) => {
   } finally {
     t.clear();
   }
+});
+
+/** Image and video generation with the user's own key. */
+mountMediaRoutes(byokRouter, { provider: providerId }, async (req, body) => {
+  const p = provider(body.provider);
+  const apiKey = await loadByokKey(req.auth!.user.id, p.id);
+  if (!apiKey) throw notFound(`No ${p.label} key connected. Add your key first.`, 'key_not_connected');
+  return { adapter: p, apiKey, scope: `byok:${p.id}` };
 });

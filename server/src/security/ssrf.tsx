@@ -149,6 +149,46 @@ export async function safeFetch(url: string, opts: SafeFetchOptions): Promise<Un
   return res;
 }
 
+/**
+ * GET that follows up to `maxRedirects` redirects, validating every hop like
+ * safeFetch. Request headers (which may carry an API key) are sent only to the
+ * original host, never to a host a redirect points at.
+ */
+export async function safeFetchFollow(url: string, opts: { headers?: Record<string, string>; signal: AbortSignal; maxRedirects?: number }): Promise<UndiciResponse> {
+  const origin = new URL(url).host;
+  let current = url;
+  for (let hop = 0; hop <= (opts.maxRedirects ?? 3); hop++) {
+    const target = await validateOutboundUrl(current);
+    const headers = target.host === origin ? opts.headers : undefined;
+    const res = await undiciFetch(target, { method: 'GET', headers, signal: opts.signal, redirect: 'manual', dispatcher: getAgent() });
+    if (res.status < 300 || res.status >= 400) return res;
+    const location = res.headers.get('location');
+    await res.body?.cancel().catch(() => undefined);
+    if (!location) throw new SsrfError('Redirect without a location');
+    current = new URL(location, target).toString();
+  }
+  throw new SsrfError('Too many redirects');
+}
+
+/** Read a response body as bytes with a byte cap. */
+export async function readCappedBytes(res: UndiciResponse, maxBytes: number): Promise<Buffer> {
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error('Response body too large');
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
 export function deadline(ms: number): { signal: AbortSignal; clear: () => void } {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error(`Timed out after ${ms}ms`)), ms);

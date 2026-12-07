@@ -1,4 +1,4 @@
-import { readCapped, safeFetch, SsrfError } from '../../security/ssrf.js';
+import { readCapped, readCappedBytes, safeFetch, safeFetchFollow, SsrfError } from '../../security/ssrf.js';
 import { sanitizeUpstreamError } from '../../security/redact.js';
 
 /**
@@ -55,6 +55,37 @@ export interface ByokProvider {
   keysUrl: string;
   listModels(apiKey: string, signal: AbortSignal): Promise<ByokModel[]>;
   chat(apiKey: string, req: ByokChatRequest, signal: AbortSignal): Promise<ByokChatResult>;
+  /** Image and video generation, where the provider offers it. */
+  media?: MediaSupport;
+}
+
+export type Aspect = 'square' | 'landscape' | 'portrait';
+
+export interface MediaModels {
+  image: ByokModel[];
+  video: ByokModel[];
+}
+
+/** A generated image: inline bytes (base64) or a link the provider hosts. */
+export interface GeneratedImage {
+  mime?: string;
+  b64?: string;
+  url?: string;
+}
+
+export interface VideoJob {
+  id: string;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  progress?: number | null;
+  error?: string | null;
+}
+
+export interface MediaSupport {
+  listModels(apiKey: string, signal: AbortSignal): Promise<MediaModels>;
+  image?(apiKey: string, req: { model: string; prompt: string; aspect: Aspect }, signal: AbortSignal): Promise<GeneratedImage[]>;
+  startVideo?(apiKey: string, req: { model: string; prompt: string; aspect: Aspect; seconds?: number }, signal: AbortSignal): Promise<VideoJob>;
+  videoStatus?(apiKey: string, jobId: string, signal: AbortSignal): Promise<VideoJob>;
+  videoContent?(apiKey: string, jobId: string, signal: AbortSignal): Promise<{ mime: string; body: Buffer }>;
 }
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -121,6 +152,8 @@ interface OpenAiCompatOptions {
   validateKey?: (apiKey: string, signal: AbortSignal) => Promise<void>;
   /** Shape provider-specific request parameters (token limit name, sampling support). */
   body?: (req: ByokChatRequest) => Record<string, unknown>;
+  /** Image and video support; defaults to `/images/generations` for models whose id looks like an image model. */
+  media?: (o: OpenAiCompatOptions) => MediaSupport | undefined;
 }
 
 function openAiCompatible(o: OpenAiCompatOptions): ByokProvider {
@@ -130,6 +163,7 @@ function openAiCompatible(o: OpenAiCompatOptions): ByokProvider {
     label: o.label,
     keyPlaceholder: o.keyPlaceholder,
     keysUrl: o.keysUrl,
+    media: o.media ? o.media(o) : openAiMedia(o),
     async listModels(apiKey, signal) {
       if (o.validateKey) await o.validateKey(apiKey, signal);
       const json = await requestJson(`${o.baseUrl}/models`, { headers: auth(apiKey) }, signal);
@@ -171,6 +205,100 @@ function openAiCompatible(o: OpenAiCompatOptions): ByokProvider {
   };
 }
 
+// ───────────── Image & video generation ─────────────
+
+const IMAGE_MODEL = /(gpt-image|dall-e|imagen|flux|sdxl|stable-diffusion|playground-v|recraft|ideogram|(^|[-_/])image($|[-_]))/i;
+const VIDEO_MODEL = /(^|\/)sora/i;
+const MAX_VIDEO_BYTES = 64 * 1024 * 1024;
+
+const toModel = (m: any): ByokModel => ({ id: m.id as string, name: (m.name as string) || (m.id as string), ownedBy: (m.owned_by as string) ?? null });
+
+/** `data:image/png;base64,...` → { mime, b64 }; anything else is kept as a link. */
+function imageFromUrl(url: string): GeneratedImage | null {
+  const m = /^data:([\w/+.-]+);base64,(.+)$/s.exec(url);
+  if (m) return { mime: m[1], b64: m[2] };
+  return /^https:\/\//.test(url) ? { url } : null;
+}
+
+function imagesFromOpenAi(json: any): GeneratedImage[] {
+  const out: GeneratedImage[] = [];
+  for (const d of Array.isArray(json?.data) ? json.data : []) {
+    if (typeof d?.b64_json === 'string') out.push({ mime: 'image/png', b64: d.b64_json });
+    else if (typeof d?.url === 'string') {
+      const img = imageFromUrl(d.url);
+      if (img) out.push(img);
+    }
+  }
+  if (!out.length) throw new ByokError('upstream', 'The provider returned no image.');
+  return out;
+}
+
+/** OpenAI image sizes per model family. */
+function openAiImageSize(model: string, aspect: Aspect): string {
+  if (/^dall-e-2/.test(model)) return '1024x1024';
+  if (/^dall-e-3/.test(model)) return aspect === 'landscape' ? '1792x1024' : aspect === 'portrait' ? '1024x1792' : '1024x1024';
+  return aspect === 'landscape' ? '1536x1024' : aspect === 'portrait' ? '1024x1536' : '1024x1024';
+}
+
+const videoState = (s: unknown): VideoJob['status'] => (s === 'completed' ? 'done' : s === 'failed' || s === 'cancelled' ? 'failed' : s === 'queued' ? 'queued' : 'running');
+
+/** Generic OpenAI-shaped media: `/images/generations`, plus Sora-style `/videos` where such models exist. */
+function openAiMedia(o: OpenAiCompatOptions, extra: { imageBody?: (model: string, aspect: Aspect) => Record<string, unknown> } = {}): MediaSupport {
+  const auth = (apiKey: string) => ({ authorization: `Bearer ${apiKey}` });
+  const jobId = (id: string) => {
+    if (!/^[\w-]{1,120}$/.test(id)) throw new ByokError('bad_request', 'Unknown video job.');
+    return id;
+  };
+  return {
+    async listModels(apiKey, signal) {
+      const json = await requestJson(`${o.baseUrl}/models`, { headers: auth(apiKey) }, signal);
+      const list: any[] = (Array.isArray(json) ? json : Array.isArray(json?.data) ? json.data : []).filter((m: any) => typeof m?.id === 'string');
+      return {
+        image: list.filter((m) => IMAGE_MODEL.test(m.id) && !/(vision|embed|edit|variation)/i.test(m.id)).map(toModel).sort(byName),
+        video: list.filter((m) => VIDEO_MODEL.test(m.id)).map(toModel).sort(byName),
+      };
+    },
+    async image(apiKey, req, signal) {
+      const body = { model: req.model, prompt: req.prompt, n: 1, ...(extra.imageBody ? extra.imageBody(req.model, req.aspect) : {}) };
+      return imagesFromOpenAi(await requestJson(`${o.baseUrl}/images/generations`, { method: 'POST', headers: auth(apiKey), body }, signal));
+    },
+    async startVideo(apiKey, req, signal) {
+      const size = req.aspect === 'portrait' ? '720x1280' : '1280x720';
+      const seconds = String(req.seconds && [4, 8, 12].includes(req.seconds) ? req.seconds : 4);
+      const json = await requestJson(`${o.baseUrl}/videos`, { method: 'POST', headers: auth(apiKey), body: { model: req.model, prompt: req.prompt, size, seconds } }, signal);
+      if (typeof json?.id !== 'string') throw new ByokError('upstream', 'The provider did not start a video job.');
+      return { id: json.id, status: videoState(json.status), progress: json.progress ?? null };
+    },
+    async videoStatus(apiKey, id, signal) {
+      const json = await requestJson(`${o.baseUrl}/videos/${jobId(id)}`, { headers: auth(apiKey) }, signal);
+      return { id, status: videoState(json?.status), progress: json?.progress ?? null, error: json?.error?.message ?? null };
+    },
+    async videoContent(apiKey, id, signal) {
+      return downloadVideo(`${o.baseUrl}/videos/${jobId(id)}/content`, auth(apiKey), signal);
+    },
+  };
+}
+
+async function downloadVideo(url: string, headers: Record<string, string>, signal: AbortSignal): Promise<{ mime: string; body: Buffer }> {
+  let res;
+  try {
+    res = await safeFetchFollow(url, { headers, signal });
+  } catch (err) {
+    if (signal.aborted) throw new ByokError('timeout', 'The provider did not respond in time.');
+    throw new ByokError('network', 'The video could not be downloaded.');
+  }
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new ByokError(kindForStatus(res.status), `${res.status}: the video is not available.`, res.status);
+  }
+  try {
+    const body = await readCappedBytes(res, MAX_VIDEO_BYTES);
+    return { mime: res.headers.get('content-type')?.split(';')[0] || 'video/mp4', body };
+  } catch {
+    throw new ByokError('upstream', 'The video is too large to show here.');
+  }
+}
+
 /** OpenAI reasoning models (o-series, gpt-5) take max_completion_tokens and reject custom temperature. */
 const isOpenAiReasoning = (model: string) => /^(o\d|gpt-5)/.test(model);
 const OPENAI_NON_CHAT = /(embedding|tts|whisper|dall-e|realtime|audio|transcribe|image|moderation|search|instruct|codex|computer-use|deep-research|-pro\b|davinci|babbage)/;
@@ -186,6 +314,11 @@ const openai = openAiCompatible({
     max_completion_tokens: req.maxTokens,
     ...(req.temperature !== undefined && !isOpenAiReasoning(req.model) ? { temperature: req.temperature } : {}),
   }),
+  media: (o) =>
+    openAiMedia(o, {
+      // gpt-image models always return base64 and reject response_format.
+      imageBody: (model, aspect) => ({ size: openAiImageSize(model, aspect), ...(/^dall-e/.test(model) ? { response_format: 'b64_json' } : {}) }),
+    }),
 });
 
 const groq = openAiCompatible({
@@ -221,6 +354,7 @@ const xai = openAiCompatible({
   keyPlaceholder: 'xai-...',
   keysUrl: 'https://console.x.ai',
   filter: (m) => !/(image|imagine|vision-beta)/i.test(m.id),
+  media: (o) => openAiMedia(o, { imageBody: () => ({ response_format: 'b64_json' }) }),
 });
 
 const openrouter = openAiCompatible({
@@ -234,6 +368,25 @@ const openrouter = openAiCompatible({
     await requestJson('https://openrouter.ai/api/v1/key', { headers: { authorization: `Bearer ${apiKey}` } }, signal);
   },
   filter: (m) => !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text'),
+  media: (o) => ({
+    async listModels(apiKey, signal) {
+      await requestJson('https://openrouter.ai/api/v1/key', { headers: { authorization: `Bearer ${apiKey}` } }, signal);
+      const json = await requestJson(`${o.baseUrl}/models`, { headers: { authorization: `Bearer ${apiKey}` } }, signal);
+      const list: any[] = Array.isArray(json?.data) ? json.data : [];
+      return { image: list.filter((m) => m.architecture?.output_modalities?.includes('image')).map(toModel).sort(byName), video: [] };
+    },
+    // OpenRouter makes images through Chat Completions with an image modality.
+    async image(apiKey, req, signal) {
+      const json = await requestJson(
+        `${o.baseUrl}/chat/completions`,
+        { method: 'POST', headers: { authorization: `Bearer ${apiKey}` }, body: { model: req.model, messages: [{ role: 'user', content: req.prompt }], modalities: ['image', 'text'] } },
+        signal,
+      );
+      const images = (json?.choices?.[0]?.message?.images ?? []).map((i: any) => imageFromUrl(String(i?.image_url?.url ?? ''))).filter(Boolean) as GeneratedImage[];
+      if (!images.length) throw new ByokError('upstream', 'The model returned no image. Try another prompt or model.');
+      return images;
+    },
+  }),
 });
 
 // ───────────── Anthropic (Messages API) ─────────────
@@ -303,11 +456,81 @@ const anthropic: ByokProvider = {
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 const geminiHeaders = (apiKey: string) => ({ 'x-goog-api-key': apiKey });
 
+async function geminiOperation(apiKey: string, id: string, signal: AbortSignal): Promise<any> {
+  if (!/^models\/[\w.-]+\/operations\/[\w.-]+$/.test(id)) throw new ByokError('bad_request', 'Unknown video job.');
+  return requestJson(`${GEMINI}/${id}`, { headers: geminiHeaders(apiKey) }, signal);
+}
+
+const geminiVideoUri = (op: any): string | null => op?.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri ?? null;
+
 const gemini: ByokProvider = {
   id: 'gemini',
   label: 'Google Gemini',
   keyPlaceholder: 'AIza...',
   keysUrl: 'https://aistudio.google.com/apikey',
+  media: {
+    async listModels(apiKey, signal) {
+      const image: ByokModel[] = [];
+      const video: ByokModel[] = [];
+      const json = await requestJson(`${GEMINI}/models?pageSize=1000`, { headers: geminiHeaders(apiKey) }, signal);
+      for (const m of json?.models ?? []) {
+        const id = String(m?.name ?? '').replace(/^models\//, '');
+        const methods: string[] = m?.supportedGenerationMethods ?? [];
+        const model = { id, name: m.displayName || id, ownedBy: 'google' };
+        if (/veo/i.test(id) && methods.includes('predictLongRunning')) video.push(model);
+        else if (/imagen/i.test(id) && methods.includes('predict')) image.push(model);
+        else if (/image/i.test(id) && !/embedding/i.test(id) && methods.includes('generateContent')) image.push(model);
+      }
+      return { image: image.sort(byName), video: video.sort(byName) };
+    },
+    async image(apiKey, req, signal) {
+      const ratio = req.aspect === 'landscape' ? '16:9' : req.aspect === 'portrait' ? '9:16' : '1:1';
+      if (/imagen/i.test(req.model)) {
+        const json = await requestJson(
+          `${GEMINI}/models/${encodeURIComponent(req.model)}:predict`,
+          { method: 'POST', headers: geminiHeaders(apiKey), body: { instances: [{ prompt: req.prompt }], parameters: { sampleCount: 1, aspectRatio: ratio } } },
+          signal,
+        );
+        const out = (json?.predictions ?? []).filter((p: any) => p?.bytesBase64Encoded).map((p: any) => ({ mime: p.mimeType || 'image/png', b64: p.bytesBase64Encoded }));
+        if (!out.length) throw new ByokError('upstream', 'Imagen returned no image (the prompt may have been filtered).');
+        return out;
+      }
+      const json = await requestJson(
+        `${GEMINI}/models/${encodeURIComponent(req.model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: geminiHeaders(apiKey),
+          body: { contents: [{ role: 'user', parts: [{ text: req.prompt }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: ratio } } },
+        },
+        signal,
+      );
+      const parts: any[] = json?.candidates?.[0]?.content?.parts ?? [];
+      const out = parts.filter((p) => p?.inlineData?.data).map((p) => ({ mime: p.inlineData.mimeType || 'image/png', b64: p.inlineData.data }));
+      if (!out.length) throw new ByokError('upstream', 'The model returned no image. Try another prompt.');
+      return out;
+    },
+    async startVideo(apiKey, req, signal) {
+      const json = await requestJson(
+        `${GEMINI}/models/${encodeURIComponent(req.model)}:predictLongRunning`,
+        { method: 'POST', headers: geminiHeaders(apiKey), body: { instances: [{ prompt: req.prompt }], parameters: { aspectRatio: req.aspect === 'portrait' ? '9:16' : '16:9' } } },
+        signal,
+      );
+      if (typeof json?.name !== 'string') throw new ByokError('upstream', 'Gemini did not start a video job.');
+      return { id: json.name, status: json.done ? 'done' : 'running' };
+    },
+    async videoStatus(apiKey, id, signal) {
+      const op = await geminiOperation(apiKey, id, signal);
+      if (!op.done) return { id, status: 'running' };
+      if (op.error) return { id, status: 'failed', error: String(op.error.message ?? 'Video generation failed.') };
+      if (!geminiVideoUri(op)) return { id, status: 'failed', error: 'No video was produced (the prompt may have been filtered).' };
+      return { id, status: 'done', progress: 100 };
+    },
+    async videoContent(apiKey, id, signal) {
+      const uri = geminiVideoUri(await geminiOperation(apiKey, id, signal));
+      if (!uri || !uri.startsWith('https://generativelanguage.googleapis.com/')) throw new ByokError('not_found', 'The video is not ready.');
+      return downloadVideo(uri, geminiHeaders(apiKey), signal);
+    },
+  },
   async listModels(apiKey, signal) {
     const models: ByokModel[] = [];
     let pageToken: string | undefined;
