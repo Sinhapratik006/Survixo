@@ -21,6 +21,13 @@
  *   POST   /api/marketplace/payout-account    - Set seller's crypto wallet (authenticated)
  *   GET    /api/marketplace/seller-orders     - Seller's orders (authenticated)
  *   GET    /api/marketplace/payment-config    - Payment provider status (public)
+ *
+ * Key pools (verified providers only; see the section near the end):
+ *   GET    /api/marketplace/provider-status
+ *   POST   /api/marketplace/pool-listings
+ *   GET    /api/marketplace/listings/:id/pool-keys
+ *   POST   /api/marketplace/listings/:id/pool-keys
+ *   POST   /api/marketplace/listings/:id/pool-keys/:keyId/revoke
  */
 
 import express, { Router, type Request, type NextFunction, type Response } from 'express';
@@ -28,7 +35,7 @@ import { z } from 'zod';
 import { PayoutNetwork } from '@prisma/client';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
-import { HttpError, badRequest, notFound, unauthorized } from '../lib/errors.js';
+import { HttpError, badRequest, forbidden, notFound, unauthorized } from '../lib/errors.js';
 import { parse } from '../middleware/error.js';
 import { requireOrg, requirePermission } from '../middleware/org.js';
 import { rateLimit, userKey } from '../middleware/rateLimit.js';
@@ -49,7 +56,7 @@ import {
   PAYMENT_METHOD_USDC,
   syncCryptoOrder,
 } from '../services/cryptoPayments.js';
-import { decryptSecret, encryptSecret } from '../security/crypto.js';
+import { decryptSecret, encryptSecret, hmacHex } from '../security/crypto.js';
 import { logger } from '../lib/logger.js';
 import { audit } from '../services/audit.js';
 import { emitEvent } from '../services/events.js';
@@ -67,7 +74,7 @@ export const marketplaceRouter = Router();
  * Status to show for a listing. A bought key reads SOLD even when the row still
  * says ACTIVE (listings sold before single-sale listings were never updated).
  */
-function displayStatus(l: { status: string; isSold: boolean; buyerCount: number }): string {
+function displayStatus(l: { status: string; isSold: boolean; buyerCount: number; isPool: boolean }): string {
   return l.status !== 'ARCHIVED' && isListingSold(l) ? 'SOLD' : l.status;
 }
 
@@ -92,10 +99,11 @@ marketplaceRouter.get('/listings', async (req, res) => {
   const q = parse(listQuery, req.query);
   // Sold keys never appear for sale. buyerCount: 0 also hides listings that
   // sold before single-sale listings, whose status was left ACTIVE.
+  // Key pools stay on sale while they have keys left (isSold flips when empty).
   const where: Record<string, unknown> = {
     status: 'ACTIVE',
     isSold: false,
-    buyerCount: 0,
+    AND: [{ OR: [{ buyerCount: 0 }, { isPool: true }] }],
   };
 
   if (q.search) {
@@ -130,7 +138,7 @@ marketplaceRouter.get('/listings', async (req, res) => {
       select: {
         id: true, title: true, description: true, priceCents: true, currency: true,
         apiKeyPrefix: true, models: true, buyerCount: true, maxBuyers: true, isSold: true,
-        status: true, createdAt: true,
+        isPool: true, deliverRawKey: true, status: true, createdAt: true,
         sellerOrg: { select: sellerOrgSelect },
       },
     }),
@@ -141,10 +149,13 @@ marketplaceRouter.get('/listings', async (req, res) => {
   const hasMore = listings.length > q.limit;
   const data = hasMore ? listings.slice(0, -1) : listings;
   const nextCursor = hasMore ? data[data.length - 1]!.id : null;
+  const left = await poolKeysLeft(data.filter((l) => l.isPool).map((l) => l.id));
 
   res.json({
     data: data.map((l) => ({
       ...l,
+      keysLeft: l.isPool ? (left.get(l.id) ?? 0) : null,
+      verifiedProvider: Boolean(l.sellerOrg?.verifiedProvider),
       sellerOrg: publicSellerOrg(l.sellerOrg),
       priceUsd: (l.priceCents / 100).toFixed(2),
       creditValueUsd: creditValueUsd(l.priceCents),
@@ -162,10 +173,13 @@ marketplaceRouter.get('/listings/:id', async (req, res) => {
     include: { sellerOrg: { select: sellerOrgSelect } },
   });
   if (!listing) throw notFound('Listing not found');
+  const left = listing.isPool ? await poolKeysLeft([listing.id]) : null;
 
   res.json({
     listing: {
       ...listing,
+      keysLeft: left ? (left.get(listing.id) ?? 0) : null,
+      verifiedProvider: Boolean(listing.sellerOrg?.verifiedProvider),
       sellerOrg: publicSellerOrg(listing.sellerOrg),
       sellerName: sellerDisplayName(listing.sellerOrg),
       priceUsd: (listing.priceCents / 100).toFixed(2),
@@ -279,6 +293,7 @@ const sellerOrgSelect = {
   id: true,
   name: true,
   slug: true,
+  verifiedProvider: true,
   members: {
     where: { role: 'OWNER' as const },
     orderBy: { createdAt: 'asc' as const },
@@ -292,8 +307,19 @@ function sellerDisplayName(org: { name: string; members?: Array<{ user: { name: 
 }
 
 /** Strip the owner lookup before sending the org to clients. */
-function publicSellerOrg(org: { id: string; name: string; slug: string } | null | undefined) {
-  return org ? { id: org.id, name: org.name, slug: org.slug } : org;
+function publicSellerOrg(org: { id: string; name: string; slug: string; verifiedProvider?: boolean } | null | undefined) {
+  return org ? { id: org.id, name: org.name, slug: org.slug, verifiedProvider: Boolean(org.verifiedProvider) } : org;
+}
+
+/** Unused keys left in each key-pool listing. */
+async function poolKeysLeft(listingIds: string[]): Promise<Map<string, number>> {
+  if (!listingIds.length) return new Map();
+  const rows = await prisma.poolKey.groupBy({
+    by: ['listingId'],
+    where: { listingId: { in: listingIds }, status: 'AVAILABLE' },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.listingId, r._count._all]));
 }
 
 const listingSchema = z
@@ -423,6 +449,8 @@ const listingUpdateSchema = z.object({
   models: z.array(z.string().min(1).max(200)).optional(),
   maxBuyers: z.coerce.number().int().min(1).max(10_000).nullish(),
   status: z.enum(['ACTIVE', 'PAUSED', 'ARCHIVED']).optional(),
+  /** Key pools only. */
+  deliverRawKey: z.boolean().optional(),
 });
 
 /**
@@ -456,8 +484,13 @@ async function ownedListing(req: Request, id: string) {
 marketplaceRouter.patch('/listings/:id', requirePermission('seller:manage'), async (req, res) => {
   const body = parse(listingUpdateSchema, req.body);
   const listing = await ownedListing(req, String(req.params.id));
-  // The key now belongs to its buyer: no re-listing, pausing, re-pricing or rotating.
-  if (isListingSold(listing)) {
+  if (listing.isPool) {
+    if (body.apiKey !== undefined) throw badRequest('A key pool has no single key to replace. Add or revoke keys in its inventory instead.', undefined, 'pool_listing');
+    if (listing.status === 'ARCHIVED') throw badRequest('This listing is archived.', undefined, 'listing_archived');
+    // Pools are paused when a company loses its badge; only a verified provider can put one back on sale.
+    if (body.status === 'ACTIVE') await requireVerifiedProvider(req);
+  } else if (isListingSold(listing)) {
+    // The key now belongs to its buyer: no re-listing, pausing, re-pricing or rotating.
     throw badRequest('This API key has been sold, so the listing can no longer be changed.', undefined, 'listing_sold');
   }
 
@@ -496,6 +529,7 @@ marketplaceRouter.patch('/listings/:id', requirePermission('seller:manage'), asy
   if (body.models !== undefined) updateData.models = body.models;
   if (body.maxBuyers !== undefined) updateData.maxBuyers = body.maxBuyers;
   if (body.status !== undefined) updateData.status = body.status;
+  if (body.deliverRawKey !== undefined && listing.isPool) updateData.deliverRawKey = body.deliverRawKey;
   if (body.apiKey !== undefined) {
     const encrypted = encryptSecret(body.apiKey, `listing:${listing.id}`);
     updateData.apiKeyEncrypted = JSON.stringify(encrypted);
@@ -588,6 +622,8 @@ marketplaceRouter.delete('/listings/:id', requirePermission('seller:manage'), as
       where: { id: listing.id },
       data: { status: 'ARCHIVED', isSold: true },
     });
+    // Unsold keys in an archived pool can never be sold: retire them.
+    if (listing.isPool) await prisma.poolKey.updateMany({ where: { listingId: listing.id, status: 'AVAILABLE' }, data: { status: 'REVOKED' } });
 
     await audit({
       orgId: req.org!.id,
@@ -753,6 +789,8 @@ marketplaceRouter.get('/orders/:id/api-key', async (req, res) => {
           id: true,
           title: true,
           apiKeyPrefix: true,
+          isPool: true,
+          deliverRawKey: true,
           sellerOrg: { select: sellerOrgSelect },
         },
       },
@@ -774,8 +812,10 @@ marketplaceRouter.get('/orders/:id/api-key', async (req, res) => {
     seller: sellerDisplayName(order.listing.sellerOrg),
     apiKeyPrefix: order.listing.apiKeyPrefix,
     // Never the seller's raw key: a key that works only in the AI Playground.
-    apiKey: playgroundKeyFor(order.id),
-    playgroundOnly: true,
+    // A verified provider's key pool may allow its real key instead.
+    ...(order.listing.isPool && order.listing.deliverRawKey
+      ? { apiKey: deliveredKey, playgroundKey: playgroundKeyFor(order.id), playgroundOnly: false }
+      : { apiKey: playgroundKeyFor(order.id), playgroundKey: playgroundKeyFor(order.id), playgroundOnly: true }),
     deliveredAt: order.apiKeyDeliveredAt,
   });
 });
@@ -792,10 +832,13 @@ marketplaceRouter.get('/my-listings', async (req, res) => {
       sellerOrg: { select: sellerOrgSelect },
     },
   });
+  const left = await poolKeysLeft(listings.filter((l) => l.isPool).map((l) => l.id));
   res.json({
     data: listings.map((l) => ({
       id: l.id,
       title: l.title,
+      isPool: l.isPool,
+      keysLeft: l.isPool ? (left.get(l.id) ?? 0) : null,
       priceUsd: (l.priceCents / 100).toFixed(2),
       creditValueUsd: creditValueUsd(l.priceCents),
       status: displayStatus(l),
@@ -878,9 +921,10 @@ marketplaceRouter.get(
   async (req, res) => {
     const listing = await prisma.marketplaceListing.findFirst({
       where: { id: String(req.params.id), sellerOrgId: req.org!.id },
-      select: { id: true, apiKeyEncrypted: true },
+      select: { id: true, apiKeyEncrypted: true, isPool: true },
     });
     if (!listing) throw notFound('Listing not found');
+    if (listing.isPool) throw badRequest('A key pool has many keys; see its inventory.', undefined, 'pool_listing');
     let apiKey: string;
     try {
       apiKey = decryptSecret(JSON.parse(listing.apiKeyEncrypted), `listing:${listing.id}`);
@@ -900,6 +944,208 @@ marketplaceRouter.get(
     res.json({ listingId: listing.id, apiKey });
   },
 );
+
+// ───────────── Verified providers: key pools ─────────────
+//
+// An AI company the ApiTradeX team has verified (Organization.verifiedProvider)
+// can list a pool of its own keys. Each sale takes the next unused key, so
+// every buyer gets a different key. Delivery happens in deliverOrder.
+
+const POOL_BATCH_MAX = 1000;
+const poolKeysField = z
+  .array(z.string().trim().min(8, 'A key is too short').max(500, 'A key is too long'))
+  .min(1, 'Add at least one key')
+  .max(POOL_BATCH_MAX, `Add at most ${POOL_BATCH_MAX} keys at a time`);
+
+async function requireVerifiedProvider(req: Request) {
+  const org = await prisma.organization.findUnique({ where: { id: req.org!.id }, select: { verifiedProvider: true } });
+  if (!org?.verifiedProvider) {
+    throw forbidden('Key pools are for verified providers. Contact the ApiTradeX team to get your company verified.', 'not_verified_provider');
+  }
+}
+
+const poolKeyHash = (key: string) => hmacHex(env.API_KEY_PEPPER, `poolkey:${key}`);
+
+/**
+ * Clean a batch of keys: drop duplicates (in the batch and already stored),
+ * then check a sample live with the provider. Checking every key live would
+ * take minutes for a big batch, so up to three (first, middle, last) are
+ * checked, and they must all reach the same provider.
+ */
+async function preparePoolKeys(raw: string[], opts: { baseUrl?: string; models: string[]; expectBaseUrl?: string | null }) {
+  const unique = [...new Set(raw.map((k) => k.trim()))];
+  const spaced = unique.find((k) => /\s/.test(k));
+  if (spaced) throw badRequest(`A key contains spaces (…${spaced.slice(-4)}). Put one key per line.`, undefined, 'invalid_key_format');
+
+  const hashed = unique.map((key) => ({ key, hash: poolKeyHash(key) }));
+  const existing = await prisma.poolKey.findMany({ where: { keyHash: { in: hashed.map((h) => h.hash) } }, select: { keyHash: true } });
+  const taken = new Set(existing.map((e) => e.keyHash));
+  const fresh = hashed.filter((h) => !taken.has(h.hash));
+  const duplicates = raw.length - fresh.length;
+  if (!fresh.length) return { fresh, duplicates, health: null };
+
+  const sample = [...new Set([0, Math.floor(fresh.length / 2), fresh.length - 1])].map((i) => fresh[i]!.key);
+  const results = await Promise.all(sample.map((apiKey) => checkListingKey({ apiKey, baseUrl: opts.baseUrl, models: opts.models })));
+  const failed = results.findIndex((r) => !r.ok);
+  if (failed >= 0) {
+    throw badRequest(`Key …${sample[failed]!.slice(-4)} did not pass the live check: ${results[failed]!.detail}`, undefined, 'invalid_api_key');
+  }
+  const health = results[0]!;
+  if (results.some((r) => r.baseUrl !== health.baseUrl)) {
+    throw badRequest('These keys belong to different providers. Put keys for one provider in each pool.', undefined, 'mixed_providers');
+  }
+  if (opts.expectBaseUrl !== undefined && opts.expectBaseUrl !== null && health.baseUrl !== opts.expectBaseUrl) {
+    throw badRequest('These keys are for a different provider than this pool.', undefined, 'mixed_providers');
+  }
+  return { fresh, duplicates, health };
+}
+
+function poolKeyRows(listingId: string, fresh: Array<{ key: string; hash: string }>) {
+  return fresh.map(({ key, hash }) => ({
+    listingId,
+    keyEncrypted: JSON.stringify(encryptSecret(key, `pool:${listingId}`)),
+    keyHint: key.slice(-4),
+    keyHash: hash,
+  }));
+}
+
+marketplaceRouter.get('/provider-status', async (req, res) => {
+  const org = await prisma.organization.findUnique({ where: { id: req.org!.id }, select: { verifiedProvider: true } });
+  res.json({ verifiedProvider: Boolean(org?.verifiedProvider), poolBatchMax: POOL_BATCH_MAX });
+});
+
+const poolListingSchema = z.object({
+  description: z.string().trim().max(1000).optional(),
+  creditValueUsd: creditValueField,
+  keys: poolKeysField,
+  baseUrl: optionalBaseUrl,
+  models: z.array(z.string().min(1).max(200)).default([]),
+  deliverRawKey: z.boolean().default(false),
+});
+
+marketplaceRouter.post(
+  '/pool-listings',
+  requirePermission('seller:manage'),
+  rateLimit({ name: 'pool-create', windowSeconds: 3600, max: 10, key: userKey }),
+  async (req, res) => {
+    const body = parse(poolListingSchema, req.body);
+    await requireVerifiedProvider(req);
+    const orgId = req.org!.id;
+    const { fresh, duplicates, health } = await preparePoolKeys(body.keys, { baseUrl: body.baseUrl, models: body.models });
+    if (!fresh.length || !health) throw badRequest('All of these keys are already listed.', undefined, 'duplicate_keys');
+
+    const amountCents = buyerPriceCents(Math.round(body.creditValueUsd * 100));
+    const title = listingTitleFor(health);
+    const { listing, added } = await prisma.$transaction(async (tx) => {
+      const created = await tx.marketplaceListing.create({
+        data: {
+          sellerOrgId: orgId,
+          title,
+          description: body.description,
+          priceCents: amountCents,
+          currency: 'usd',
+          apiKeyEncrypted: '',
+          apiKeyPrefix: null,
+          baseUrl: health.baseUrl ?? null,
+          models: body.models,
+          status: 'ACTIVE',
+          isPool: true,
+          deliverRawKey: body.deliverRawKey,
+        },
+      });
+      const r = await tx.poolKey.createMany({ data: poolKeyRows(created.id, fresh), skipDuplicates: true });
+      return { listing: created, added: r.count };
+    });
+
+    await audit({
+      orgId,
+      actorUserId: req.auth!.user.id,
+      action: 'marketplace.pool.created',
+      targetType: 'listing',
+      targetId: listing.id,
+      ip: clientIp(req),
+      metadata: { title, keysAdded: added, duplicates, priceUsd: (amountCents / 100).toFixed(2), deliverRawKey: body.deliverRawKey },
+    });
+    res.status(201).json({
+      listing: { id: listing.id, title: listing.title, priceUsd: (listing.priceCents / 100).toFixed(2), creditValueUsd: creditValueUsd(listing.priceCents), status: listing.status },
+      added,
+      duplicates,
+    });
+  },
+);
+
+async function ownedPool(req: Request) {
+  const listing = await ownedListing(req, String(req.params.id));
+  if (!listing.isPool) throw badRequest('This listing is not a key pool.', undefined, 'not_pool');
+  return listing;
+}
+
+marketplaceRouter.get('/listings/:id/pool-keys', requirePermission('seller:view'), async (req, res) => {
+  const listing = await ownedPool(req);
+  const [counts, keys] = await Promise.all([
+    prisma.poolKey.groupBy({ by: ['status'], where: { listingId: listing.id }, _count: { _all: true } }),
+    prisma.poolKey.findMany({
+      where: { listingId: listing.id },
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      take: 300,
+      select: { id: true, keyHint: true, status: true, assignedAt: true, createdAt: true },
+    }),
+  ]);
+  const count = (st: string) => counts.find((c) => c.status === st)?._count._all ?? 0;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    counts: { available: count('AVAILABLE'), assigned: count('ASSIGNED'), revoked: count('REVOKED') },
+    deliverRawKey: listing.deliverRawKey,
+    keys,
+  });
+});
+
+marketplaceRouter.post(
+  '/listings/:id/pool-keys',
+  requirePermission('seller:manage'),
+  rateLimit({ name: 'pool-add', windowSeconds: 3600, max: 30, key: userKey }),
+  async (req, res) => {
+    const body = parse(z.object({ keys: poolKeysField }), req.body);
+    await requireVerifiedProvider(req);
+    const listing = await ownedPool(req);
+    if (listing.status === 'ARCHIVED') throw badRequest('This listing is archived.', undefined, 'listing_archived');
+    const { fresh, duplicates } = await preparePoolKeys(body.keys, { baseUrl: listing.baseUrl ?? undefined, models: listing.models, expectBaseUrl: listing.baseUrl });
+    const added = fresh.length ? (await prisma.poolKey.createMany({ data: poolKeyRows(listing.id, fresh), skipDuplicates: true })).count : 0;
+    // Restocked: back on sale.
+    if (added > 0 && listing.isSold) await prisma.marketplaceListing.update({ where: { id: listing.id }, data: { isSold: false } });
+    await audit({
+      orgId: req.org!.id,
+      actorUserId: req.auth!.user.id,
+      action: 'marketplace.pool.keys_added',
+      targetType: 'listing',
+      targetId: listing.id,
+      ip: clientIp(req),
+      metadata: { added, duplicates },
+    });
+    res.json({ added, duplicates });
+  },
+);
+
+marketplaceRouter.post('/listings/:id/pool-keys/:keyId/revoke', requirePermission('seller:manage'), async (req, res) => {
+  const listing = await ownedPool(req);
+  const { count } = await prisma.poolKey.updateMany({
+    where: { id: String(req.params.keyId), listingId: listing.id, status: 'AVAILABLE' },
+    data: { status: 'REVOKED' },
+  });
+  if (count === 0) throw badRequest('Only unsold keys can be removed.', undefined, 'not_available');
+  const left = await prisma.poolKey.count({ where: { listingId: listing.id, status: 'AVAILABLE' } });
+  if (left === 0) await prisma.marketplaceListing.update({ where: { id: listing.id }, data: { isSold: true } });
+  await audit({
+    orgId: req.org!.id,
+    actorUserId: req.auth!.user.id,
+    action: 'marketplace.pool.key_revoked',
+    targetType: 'listing',
+    targetId: listing.id,
+    ip: clientIp(req),
+    metadata: { keyId: String(req.params.keyId) },
+  });
+  res.json({ ok: true, keysLeft: left });
+});
 
 // ───────────── Seller: Payout summary ─────────────
 

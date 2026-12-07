@@ -5,7 +5,8 @@
  *   POST /api/purchases                 - Confirm payment for a listing { listingId }: creates a LOCKED purchase
  *   POST /api/purchases/:id/order-no    - Submit / resubmit the order number { orderNo }
  *
- * The buyer gets the seller's real key. Confirming creates a PENDING marketplace
+ * The buyer gets a Playground-only key (or, for a verified provider's key pool
+ * that allows it, the real key). Confirming creates a PENDING marketplace
  * Order (paymentMethod "manual") alongside the purchase. Once verified, the
  * Order is fulfilled through the same `deliverOrder` path as card and USDC
  * payments: the seller's key is released exactly once, the seller is credited
@@ -29,7 +30,7 @@ import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { parse } from '../middleware/error.js';
 import { requireOrg } from '../middleware/org.js';
 import { rateLimit, userKey } from '../middleware/rateLimit.js';
-import { encryptSecret } from '../security/crypto.js';
+import { decryptSecret, encryptSecret } from '../security/crypto.js';
 import { audit } from '../services/audit.js';
 import { clientIp } from '../services/sessions.js';
 import { CheckoutRejected, deliverOrder, isListingSold, loadPurchasableListing, openOrderKey } from '../services/orderFulfilment.js';
@@ -60,11 +61,11 @@ export function purchaseStatus(p: Pick<Purchase, 'paymentVerified' | 'orderNoUse
 }
 
 const withListing = {
-  listing: { select: { title: true, apiKeyPrefix: true, isSold: true, buyerCount: true } },
+  listing: { select: { title: true, apiKeyPrefix: true, isSold: true, buyerCount: true, isPool: true, deliverRawKey: true } },
   order: { select: { status: true } },
 } as const;
 type PurchaseRow = Purchase & {
-  listing: { title: string; apiKeyPrefix: string | null; isSold: boolean; buyerCount: number } | null;
+  listing: { title: string; apiKeyPrefix: string | null; isSold: boolean; buyerCount: number; isPool: boolean; deliverRawKey: boolean } | null;
   order: { status: string } | null;
 };
 
@@ -72,6 +73,16 @@ const keyContext = (id: string) => `purchase:${id}:api_key`;
 
 function sealKey(id: string, plaintext: string): string {
   return JSON.stringify(encryptSecret(plaintext, keyContext(id)));
+}
+
+function openKey(id: string, stored: string | null): string | null {
+  if (!stored) return null;
+  try {
+    return decryptSecret(JSON.parse(stored), keyContext(id));
+  } catch (err) {
+    logger.error({ err, purchaseId: id }, 'could not decrypt purchased key');
+    return null;
+  }
 }
 
 function manualOrderData(listing: MarketplaceListing, buyerOrgId: string) {
@@ -161,6 +172,17 @@ async function settle(p: PurchaseRow, buyerOrgId: string) {
   return deliverKey(await reconcile(p), buyerOrgId);
 }
 
+/**
+ * What the buyer gets once delivered. Normally a key that works only in the AI
+ * Playground, never the seller's raw key. A verified provider's key pool may
+ * allow the real key instead (it is the provider's own key to give).
+ */
+function deliveredKeys(p: PurchaseRow, delivered: boolean) {
+  const playgroundKey = delivered && p.orderId ? playgroundKeyFor(p.orderId) : null;
+  const raw = delivered && p.listing?.isPool && p.listing.deliverRawKey ? openKey(p.id, p.apiKey) : null;
+  return { apiKey: raw ?? playgroundKey, playgroundKey, playgroundOnly: !raw };
+}
+
 function serialize(p: PurchaseRow) {
   const orderState = purchaseStatus(p);
   const delivered = p.paymentVerified && Boolean(p.keyDeliveredAt);
@@ -180,9 +202,8 @@ function serialize(p: PurchaseRow) {
     createdAt: p.createdAt,
     orderNoSubmittedAt: p.orderNoSubmittedAt,
     verifiedAt: p.verifiedAt,
-    // Never the seller's raw key: once delivered, a key that works only in the AI Playground.
-    apiKey: delivered && p.orderId ? playgroundKeyFor(p.orderId) : null,
-    playgroundOnly: true,
+    ...deliveredKeys(p, delivered),
+    verifiedProvider: Boolean(p.listing?.isPool),
     orderId: p.orderId,
   };
 }
@@ -217,7 +238,7 @@ purchasesRouter.post(
     // Purchases whose key sold to someone else (or whose listing is gone) can
     // never be verified, so they don't count against the limit.
     const unverified = await prisma.purchase.count({
-      where: { userId: user.id, paymentVerified: false, listing: { is: { isSold: false, buyerCount: 0 } } },
+      where: { userId: user.id, paymentVerified: false, listing: { is: { isSold: false, OR: [{ buyerCount: 0 }, { isPool: true }] } } },
     });
     if (unverified >= MAX_UNVERIFIED) {
       throw conflict(

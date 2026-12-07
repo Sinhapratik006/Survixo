@@ -271,7 +271,11 @@ function PurchaseRow({ purchase: p, onUpdated }) {
       </div>
 
       {verified && (
-        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">This key works only in the AI Playground, while you are signed in. The seller&rsquo;s real API key is never shown.</p>
+        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+          {p.playgroundOnly === false
+            ? 'This is the real API key from a verified provider: use it in your own code, or in the AI Playground. Keep it secret.'
+            : 'This key works only in the AI Playground, while you are signed in. The seller’s real API key is never shown.'}
+        </p>
       )}
       {verified ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 p-3">

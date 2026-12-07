@@ -56,8 +56,36 @@ const DOCS_ABOUT = {
     { q: 'How do I choose a model?', a: 'Pass any model id from the Models page in the model field. ApiTradeX routes the request to the cheapest seller offer for that model that is healthy and meets your latency budget.' },
     { q: 'What happens if a seller fails?', a: 'The router retries the next eligible offer automatically. Failed attempts are never charged; you pay only for the tokens of the request that succeeds.' },
     { q: 'How do I control spend?', a: 'Every API key can have a hard spend cap and alerts. Usage is debited per token from a prepaid balance, and the Usage page shows tokens, latency and cost per request.' },
+    {
+      q: 'How much does ApiTradeX cost?',
+      a: 'There is no subscription. For inference you pay per token, at the price each seller sets per million input and output tokens; the Models page shows the cheapest live price for each model and its discount against the provider’s list price. API keys on the marketplace are priced at 76% of the face value of their credit and are paid in USDT on Solana.',
+    },
+    {
+      q: 'How is ApiTradeX different from other API key marketplaces?',
+      a: 'Every key is checked live with its provider before it is listed, and each key sells to one buyer only. The buyer never receives the seller’s real key: they get a playground key that works only in the ApiTradeX AI Playground, and it unlocks once the payment is verified.',
+    },
+    {
+      q: 'How does it compare with calling a model provider directly?',
+      a: 'The request format is the same OpenAI format, so you change only the base URL and the key. The difference is that one ApiTradeX key reaches every listed open-weights model, prices come from competing sellers, and a failing seller is skipped automatically, with failed attempts never billed.',
+    },
   ],
 };
+
+/** Plain answer to "what is ApiTradeX?", shown first for readers and answer engines. */
+const SUMMARY =
+  'ApiTradeX is an AI API marketplace. Developers call open-weights models through one OpenAI-compatible API, routed to the cheapest healthy seller, billed per token, with spend caps on every key. You can also buy AI API keys below face value and use them in the AI Playground.';
+
+// FAQPage structured data for answer engines; rendered by <Seo> in _app.js.
+DocsPage.jsonLd = [
+  {
+    '@type': 'FAQPage',
+    mainEntity: DOCS_ABOUT.items.map((f) => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a },
+    })),
+  },
+];
 
 export default function DocsPage() {
   return (
@@ -72,8 +100,9 @@ export default function DocsPage() {
                 <BookOpen className="w-3 h-3" /> Documentation v1
               </div>
               <h1 className="text-h1 text-slate-900 dark:text-white mb-4">Documentation</h1>
-              <p className="text-lg text-slate-600 dark:text-slate-300 leading-relaxed">
-                Find guides, API references, and integration help for the ApiTradeX inference API.
+              <p className="text-lg text-slate-700 dark:text-slate-200 leading-relaxed">{SUMMARY}</p>
+              <p className="mt-3 text-base text-slate-500 dark:text-slate-400 leading-relaxed">
+                Below: guides, API references and integration help, plus answers on pricing and how ApiTradeX compares.
               </p>
             </div>
           </div>

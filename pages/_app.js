@@ -1,6 +1,7 @@
 import './globals.css';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
+import { Analytics } from '@vercel/analytics/next';
 import { api } from '../lib/api.js';
 import { isPublicPath } from '../lib/authGate.js';
 import Seo from '../components/Seo.js';
@@ -54,6 +55,7 @@ export default function MyApp({ Component, pageProps }) {
     <>
       <Seo jsonLd={Component.jsonLd} />
       {needsGate && authed !== true ? <GateSpinner /> : <Component {...pageProps} />}
+      <Analytics />
     </>
   );
 }

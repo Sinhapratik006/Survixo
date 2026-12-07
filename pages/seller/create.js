@@ -35,6 +35,7 @@ export default function SellerCreatePage() {
   const [error, setError] = useState('');
   const [dark, setDark] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [verifiedProvider, setVerifiedProvider] = useState(false);
 
   useEffect(() => {
     const prefersDark = typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -63,6 +64,7 @@ export default function SellerCreatePage() {
         if (res.data && res.data.user) {
           setSellerName(res.data.user.name || res.data.user.email || '');
           setCheckingAuth(false);
+          api.get('/api/marketplace/provider-status').then((r) => !cancelled && setVerifiedProvider(Boolean(r.data.verifiedProvider))).catch(() => {});
         }
         else goToLogin();
       } catch (err) {
@@ -221,6 +223,16 @@ export default function SellerCreatePage() {
             <p className="text-sm text-slate-600 dark:text-slate-300 mb-5 sm:mb-6">
               Your key is encrypted at rest and stays hidden until someone buys it.
             </p>
+
+            {verifiedProvider && (
+              <a
+                href="/seller/pool"
+                className="mb-5 block rounded-xl border border-brand-200 dark:border-brand-500/30 bg-brand-50 dark:bg-brand-500/10 p-4 text-sm text-brand-800 dark:text-brand-300 hover:border-brand-400"
+              >
+                <span className="font-semibold">You're a verified provider.</span> Selling many keys, one per buyer?{' '}
+                <span className="underline">Create a key pool instead →</span>
+              </a>
+            )}
 
             {error && (
               <div className="mb-4 p-3 rounded-xl border border-rose-200 dark:border-rose-900/30 bg-rose-50 dark:bg-rose-900/10 text-sm text-rose-700 dark:text-rose-400">

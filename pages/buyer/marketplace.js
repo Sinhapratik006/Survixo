@@ -11,7 +11,7 @@ import ApiKeyPurchases from '../../components/ApiKeyPurchases';
 import BuyerOverview from '../../components/BuyerOverview';
 import { api, formatUsd, formatTokens, formatPct } from '../../lib/api.js';
 import { cn } from '../../components/lib/cn.js';
-import { Eye, EyeOff, Copy, Check, KeyRound, ShoppingBag, CreditCard, Coins, Receipt, X } from 'lucide-react';
+import { Eye, EyeOff, Copy, Check, KeyRound, ShoppingBag, CreditCard, Coins, Receipt, X, BadgeCheck } from 'lucide-react';
 
 export default function BuyerMarketplacePage() {
   const router = useRouter();
@@ -334,6 +334,17 @@ export default function BuyerMarketplacePage() {
                 <div className="p-5 flex flex-col">
                   <h3 className="text-base font-medium text-slate-900 dark:text-white truncate">{key.title}</h3>
                   <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 line-clamp-3">{key.description || 'No description'}</p>
+                  {(key.verifiedProvider || key.keysLeft != null) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      {key.verifiedProvider && (
+                        <span className="inline-flex items-center gap-1 rounded border border-brand-200 dark:border-brand-500/30 bg-brand-50 dark:bg-brand-500/10 px-1.5 py-0.5 font-medium text-brand-700 dark:text-brand-300">
+                          <BadgeCheck className="h-3 w-3" /> Verified provider
+                        </span>
+                      )}
+                      {key.keysLeft != null && <span className="text-slate-600 dark:text-slate-300">{key.keysLeft} key{key.keysLeft === 1 ? '' : 's'} left · one per buyer</span>}
+                      {key.deliverRawKey && <span className="text-slate-600 dark:text-slate-300">· real key included</span>}
+                    </div>
+                  )}
                   <div className="mt-3 flex items-baseline gap-2 flex-wrap">
                     <span className="text-sm font-semibold text-slate-900 dark:text-white">
                       {formatUsd(key.priceUsd)}
@@ -376,7 +387,7 @@ export default function BuyerMarketplacePage() {
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-300 mb-5">
               Once paid, you get a playground key that works only in the AI Playground. The seller&rsquo;s real API
-              key is never shown.
+              key is never shown, unless a verified provider includes it with their listing.
             </p>
 
             {ordersLoading ? (

@@ -76,6 +76,74 @@ adminRouter.post('/marketplace/payout-accounts/:id/verify', requireAdmin, async 
   res.json({ account: { id: account.id, orgId: account.orgId, network: account.network, isVerified: account.isVerified } });
 });
 
+// ─────────────────────────── Verified providers ───────────────────────────
+
+/**
+ * Organizations, for granting the verified-provider badge (which unlocks
+ * key-pool listings). Searches by organization name/slug or an owner's email.
+ */
+adminRouter.get('/providers', requireAdmin, async (req, res) => {
+  const q = parse(z.object({ q: z.string().trim().max(100).optional() }), req.query).q;
+  const orgs = await prisma.organization.findMany({
+    where: q
+      ? {
+          OR: [
+            { name: { contains: q, mode: 'insensitive' } },
+            { slug: { contains: q, mode: 'insensitive' } },
+            { members: { some: { user: { email: { contains: q, mode: 'insensitive' } } } } },
+          ],
+        }
+      : { verifiedProvider: true },
+    orderBy: [{ verifiedProvider: 'desc' }, { createdAt: 'desc' }],
+    take: 50,
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      verifiedProvider: true,
+      createdAt: true,
+      members: { where: { role: 'OWNER' }, take: 1, select: { user: { select: { email: true, name: true } } } },
+      _count: { select: { listings: true } },
+    },
+  });
+  res.json({
+    data: orgs.map((o) => ({
+      id: o.id,
+      name: o.name,
+      slug: o.slug,
+      verifiedProvider: o.verifiedProvider,
+      ownerEmail: o.members[0]?.user.email ?? null,
+      ownerName: o.members[0]?.user.name ?? null,
+      listingCount: o._count.listings,
+      createdAt: o.createdAt,
+    })),
+  });
+});
+
+adminRouter.post('/orgs/:id/verified-provider', requireAdmin, async (req, res) => {
+  const body = parse(z.object({ verified: z.boolean() }), req.body);
+  let org;
+  try {
+    org = await prisma.organization.update({ where: { id: String(req.params.id) }, data: { verifiedProvider: body.verified }, select: { id: true, verifiedProvider: true } });
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'P2025') throw notFound('Organization not found');
+    throw err;
+  }
+  // Removing the badge takes the company's key pools off sale (their keys stay stored).
+  if (!body.verified) {
+    await prisma.marketplaceListing.updateMany({ where: { sellerOrgId: org.id, isPool: true, status: 'ACTIVE' }, data: { status: 'PAUSED' } });
+  }
+  await audit({
+    orgId: org.id,
+    actorUserId: req.auth!.user.id,
+    action: body.verified ? 'admin.provider.verified' : 'admin.provider.unverified',
+    targetType: 'organization',
+    targetId: org.id,
+    ip: clientIp(req),
+  });
+  res.json({ org });
+});
+
 // ─────────────────────────── Admin Messaging ───────────────────────────
 
 /** List all users (for admin to start conversations). */

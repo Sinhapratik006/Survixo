@@ -8,6 +8,7 @@ import {
 import Button from '../../../components/Button';
 import Input from '../../../components/Input';
 import Badge from '../../../components/ui/badge';
+import KeyPoolInventory from '../../../components/KeyPoolInventory';
 import { api, formatUsd } from '../../../lib/api.js';
 import {
   CREDIT_BUY_PCT,
@@ -329,7 +330,9 @@ export default function SellerListingManagePage() {
 
   const isArchived = listing.status === 'ARCHIVED';
   const isPaused = listing.status === 'PAUSED';
-  const isSold = listing.status === 'SOLD' || Boolean(listing.isSold);
+  // A key pool is never "sold" as a whole: it only runs out of keys, and can be restocked.
+  const isPool = Boolean(listing.isPool);
+  const isSold = !isPool && (listing.status === 'SOLD' || Boolean(listing.isSold));
 
   return (
     <div className="min-h-screen bg-canvas dark:bg-navy-950">
@@ -460,11 +463,11 @@ export default function SellerListingManagePage() {
               <p className="text-xs text-slate-400 dark:text-slate-500">all time</p>
             </div>
             <div className="bg-white dark:bg-navy-800/50 rounded-xl p-5 shadow-sm">
-              <p className="text-xs uppercase tracking-tighter text-slate-500 dark:text-slate-400 mb-1">Your key</p>
+              <p className="text-xs uppercase tracking-tighter text-slate-500 dark:text-slate-400 mb-1">{isPool ? 'Listing type' : 'Your key'}</p>
               <p className="text-xl font-semibold text-slate-900 dark:text-white font-mono">
-                {listing.apiKeyPrefix || '••••'}
+                {isPool ? 'Key pool' : listing.apiKeyPrefix || '••••'}
               </p>
-              <p className="text-xs text-slate-400 dark:text-slate-500">stored encrypted</p>
+              <p className="text-xs text-slate-400 dark:text-slate-500">{isPool ? 'one key per buyer' : 'stored encrypted'}</p>
             </div>
           </div>
 
@@ -512,7 +515,7 @@ export default function SellerListingManagePage() {
                     <span className="min-w-0 break-words font-medium">{title}</span>
                   </div>
                   <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-600">
-                    Locked to the provider of this listing's API key.
+                    Locked to the provider of this listing's {isPool ? 'keys' : 'API key'}.
                   </p>
                 </div>
                 <div>
@@ -569,6 +572,7 @@ export default function SellerListingManagePage() {
                   />
                   <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">Comma-separated model names</p>
                 </div>
+                {!isPool && (
                 <div>
                   <label className={labelCls}>Max buyers (optional)</label>
                   <Input
@@ -580,6 +584,7 @@ export default function SellerListingManagePage() {
                     onChange={(e) => setMaxBuyers(e.target.value)}
                   />
                 </div>
+                )}
 
                 <div className="flex justify-end pt-1">
                   <Button type="submit" disabled={saving}>
@@ -590,7 +595,9 @@ export default function SellerListingManagePage() {
             </div>
 
             <div className="space-y-6">
+              {isPool && <KeyPoolInventory listingId={id} onChange={load} />}
               {/* Rotate key */}
+              {!isPool && (
               <div className="bg-white dark:bg-navy-800/50 rounded-xl p-6 shadow-sm">
                 <h2 className="text-lg font-semibold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-brand-600 dark:text-brand-400" /> API key
@@ -674,6 +681,7 @@ export default function SellerListingManagePage() {
                   </div>
                 </form>
               </div>
+              )}
 
               {/* Orders */}
               <div className="bg-white dark:bg-navy-800/50 rounded-xl p-6 shadow-sm">

@@ -57,8 +57,9 @@ class ListingAlreadySold extends Error {}
  * was left ACTIVE.
  */
 
-export function isListingSold(l: Pick<MarketplaceListing, 'isSold' | 'buyerCount'>): boolean {
-  return l.isSold || l.buyerCount > 0;
+export function isListingSold(l: Pick<MarketplaceListing, 'isSold' | 'buyerCount' | 'isPool'>): boolean {
+  // A key pool sells many times; it is sold out only once its last key is gone.
+  return l.isSold || (!l.isPool && l.buyerCount > 0);
 }
 
 /** Load a listing a given buyer org may start a checkout for, or throw CheckoutRejected. */
@@ -78,6 +79,13 @@ export async function loadPurchasableListing(listingId: string, buyerOrgId: stri
  */
 export type DeliverResult = 'paid' | 'already_paid' | 'unavailable' | 'undeliverable';
 
+/** Thrown inside a pool sale when the pooled key can't be decrypted; that key is then taken out of the pool. */
+class PoolKeyUnreadable extends Error {
+  constructor(public keyId: string) {
+    super('pool key unreadable');
+  }
+}
+
 export async function deliverOrder(
   order: Pick<Order, 'id' | 'listingId' | 'amountCents' | 'sellerEarningCents'>,
   payment: { ref: string; fields: Prisma.OrderUpdateManyMutationInput },
@@ -85,35 +93,59 @@ export async function deliverOrder(
   const listing = await prisma.marketplaceListing.findUnique({ where: { id: order.listingId } });
   if (!listing || listing.status !== 'ACTIVE' || isListingSold(listing)) return 'unavailable';
 
+  // Single-key listing: the seller's one key, decrypted up front.
   let apiKey: string | null = null;
-  try {
-    apiKey = decryptSecret(JSON.parse(listing.apiKeyEncrypted), `listing:${listing.id}`);
-  } catch (err) {
-    logger.error({ err, listingId: listing.id }, 'failed to decrypt seller API key');
+  if (!listing.isPool) {
+    try {
+      apiKey = decryptSecret(JSON.parse(listing.apiKeyEncrypted), `listing:${listing.id}`);
+    } catch (err) {
+      logger.error({ err, listingId: listing.id }, 'failed to decrypt seller API key');
+    }
+    if (!apiKey) return 'undeliverable';
   }
-  if (!apiKey) return 'undeliverable';
 
-  const fulfilled: boolean | 'sold' = await prisma.$transaction(async (tx) => {
+  const fulfilled: boolean | 'sold' | 'broken' = await prisma.$transaction(async (tx) => {
     // Conditional transition = exactly-once even with concurrent webhook + sync.
     const claimed = await tx.order.updateMany({
       where: { id: order.id, status: { in: ['PENDING', 'FAILED', 'CANCELLED'] } },
-      data: {
-        ...payment.fields,
-        status: 'PAID',
-        apiKeyDelivered: sealOrderKey(order.id, apiKey),
-        apiKeyDeliveredAt: new Date(),
-      },
+      data: { ...payment.fields, status: 'PAID', apiKeyDeliveredAt: new Date() },
     });
     if (claimed.count === 0) return false;
 
-    // Single sale: claim the listing itself, conditionally, so two buyers
-    // paying at the same moment can't both receive the key. The loser's
-    // transaction rolls back and their order stays unpaid for a refund.
-    const sold = await tx.marketplaceListing.updateMany({
-      where: { id: listing.id, status: 'ACTIVE', isSold: false, buyerCount: 0 },
-      data: { buyerCount: { increment: 1 }, status: 'SOLD', isSold: true },
-    });
-    if (sold.count === 0) throw new ListingAlreadySold();
+    let delivered: string;
+    if (listing.isPool) {
+      // Take the oldest unused key. SKIP LOCKED lets concurrent sales each take
+      // a different key instead of waiting on (or sharing) the same one.
+      const [row] = await tx.$queryRaw<Array<{ id: string; keyEncrypted: string }>>`
+        SELECT id, "keyEncrypted" FROM "PoolKey"
+        WHERE "listingId" = ${listing.id} AND status = 'AVAILABLE'
+        ORDER BY "createdAt" ASC, id ASC
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED`;
+      if (!row) throw new ListingAlreadySold();
+      try {
+        delivered = decryptSecret(JSON.parse(row.keyEncrypted), `pool:${listing.id}`);
+      } catch {
+        throw new PoolKeyUnreadable(row.id);
+      }
+      await tx.poolKey.update({ where: { id: row.id }, data: { status: 'ASSIGNED', orderId: order.id, assignedAt: new Date() } });
+      const left = await tx.poolKey.count({ where: { listingId: listing.id, status: 'AVAILABLE' } });
+      await tx.marketplaceListing.update({
+        where: { id: listing.id },
+        data: { buyerCount: { increment: 1 }, ...(left === 0 ? { isSold: true } : {}) },
+      });
+    } else {
+      // Single sale: claim the listing itself, conditionally, so two buyers
+      // paying at the same moment can't both receive the key. The loser's
+      // transaction rolls back and their order stays unpaid for a refund.
+      const sold = await tx.marketplaceListing.updateMany({
+        where: { id: listing.id, status: 'ACTIVE', isSold: false, buyerCount: 0 },
+        data: { buyerCount: { increment: 1 }, status: 'SOLD', isSold: true },
+      });
+      if (sold.count === 0) throw new ListingAlreadySold();
+      delivered = apiKey!;
+    }
+    await tx.order.update({ where: { id: order.id }, data: { apiKeyDelivered: sealOrderKey(order.id, delivered) } });
 
     const sellerEarningMicros = usdToMicros(order.sellerEarningCents / 100);
     const [seller] = await tx.$queryRaw<Array<{ sellerBalanceMicros: bigint }>>`
@@ -132,10 +164,17 @@ export async function deliverOrder(
       },
     });
     return true;
-  }).catch((err) => {
+  }).catch(async (err) => {
     if (err instanceof ListingAlreadySold) return 'sold' as const;
+    if (err instanceof PoolKeyUnreadable) {
+      // Take the broken key out so the next attempt uses another one.
+      logger.error({ listingId: listing.id, poolKeyId: err.keyId }, 'pool key could not be decrypted; revoked');
+      await prisma.poolKey.updateMany({ where: { id: err.keyId, status: 'AVAILABLE' }, data: { status: 'REVOKED' } });
+      return 'broken' as const;
+    }
     throw err;
   });
+  if (fulfilled === 'broken') return 'undeliverable';
   if (fulfilled === 'sold') return 'unavailable';
   if (!fulfilled) return 'already_paid';
 

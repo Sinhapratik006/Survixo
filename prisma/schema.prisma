@@ -109,6 +109,8 @@ model Organization {
   promptRetention         PromptRetention @default(NONE)
   requestLogRetentionDays Int             @default(90)
   isDemo                  Boolean         @default(false)
+  /// Set by the ApiTradeX team for an AI company selling its own keys: unlocks key-pool listings.
+  verifiedProvider        Boolean         @default(false)
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
 
@@ -681,12 +683,17 @@ model MarketplaceListing {
   isSold          Boolean       @default(false)
   maxBuyers       Int? // null = unlimited
   buyerCount      Int           @default(0)
+  /// Key-pool listing from a verified provider: many keys, each sold to one buyer.
+  isPool          Boolean       @default(false)
+  /// Pool listings only: the provider allows buyers to receive the real key (not only Playground access).
+  deliverRawKey   Boolean       @default(false)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
   sellerOrg Organization @relation(fields: [sellerOrgId], references: [id], onDelete: Cascade)
   orders    Order[]
   purchases Purchase[]
+  poolKeys  PoolKey[]
 
   @@index([sellerOrgId])
   @@index([status])
@@ -995,4 +1002,30 @@ model Purchase {
   @@index([listingId])
   @@index([paymentVerified])
   @@map("purchases")
+}
+
+enum PoolKeyStatus {
+  AVAILABLE
+  ASSIGNED
+  REVOKED
+}
+
+/// One key in a verified provider's key-pool listing. Each sale assigns the next available key to exactly one order.
+model PoolKey {
+  id           String        @id @default(cuid())
+  listingId    String
+  /// Envelope-encrypted key (context pool:<listingId>)
+  keyEncrypted String
+  /// Last 4 characters, for the provider's inventory view
+  keyHint      String
+  /// HMAC of the key, so the same key can't be added twice
+  keyHash      String        @unique
+  status       PoolKeyStatus @default(AVAILABLE)
+  orderId      String?       @unique
+  assignedAt   DateTime?
+  createdAt    DateTime      @default(now())
+
+  listing MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId, status])
 }
