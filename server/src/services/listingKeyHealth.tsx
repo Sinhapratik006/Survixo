@@ -14,6 +14,7 @@
  */
 
 import { deadline, readCapped, safeFetch, SsrfError } from '../security/ssrf.js';
+import { sanitizeUpstreamError } from '../security/redact.js';
 
 export interface ProviderProbe {
   /** Human-readable provider name, used in messages. */
@@ -42,7 +43,36 @@ export const DEFAULT_PROVIDER_PROBES: ProviderProbe[] = [
   { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
   { name: 'xAI', baseUrl: 'https://api.x.ai/v1' },
   { name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1' },
+  // Google answers an invalid key with HTTP 400 (API_KEY_INVALID), never 200.
+  { name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' },
+  // Venice's /models is public, so the key is confirmed on an account endpoint first.
+  { name: 'Venice', baseUrl: 'https://api.venice.ai/api/v1', authPath: '/api_keys/rate_limits' },
+  { name: 'Fireworks', baseUrl: 'https://api.fireworks.ai/inference/v1' },
+  { name: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1' },
 ];
+
+/**
+ * Key prefixes that identify their provider. A recognised key is sent only to
+ * that provider, never to the rest of the list: a seller's Anthropic key has
+ * no business reaching OpenAI or Groq. Plain `sk-` is shared by several
+ * providers, so it is not used.
+ */
+const KEY_PREFIX_PROVIDER: Array<[RegExp, string]> = [
+  [/^sk-ant-/, 'Anthropic'],
+  [/^sk-or-/, 'OpenRouter'],
+  [/^sk-(proj|svcacct|admin)-/, 'OpenAI'],
+  [/^gsk_/, 'Groq'],
+  [/^xai-/, 'xAI'],
+  [/^AIza/, 'Google Gemini'],
+  [/^fw_/, 'Fireworks'],
+  [/^csk-/, 'Cerebras'],
+];
+
+/** The single default probe a key's prefix points to, if any. */
+export function probeForKeyPrefix(key: string): ProviderProbe | null {
+  const match = KEY_PREFIX_PROVIDER.find(([re]) => re.test(key));
+  return match ? (DEFAULT_PROVIDER_PROBES.find((p) => p.name === match[1]) ?? null) : null;
+}
 
 const PROBE_TIMEOUT_MS = 8_000;
 // OpenRouter's model list alone is ~800KB, so the cap must fit a full
@@ -108,7 +138,32 @@ interface ProbeOutcome {
   models: string[];
   /** HTTP status when the provider answered with an error. */
   status?: number;
+  /** The provider's own explanation for a 401/403, when it gave one. */
+  reason?: string;
   error?: string;
+}
+
+/** The provider's error message from a refusal body (OpenAI-style JSON or plain text), sanitized. */
+async function refusalReason(res: { text(): Promise<string> }): Promise<string | undefined> {
+  try {
+    const raw = (await res.text()).slice(0, 4000);
+    let msg: unknown = raw;
+    try {
+      const j = JSON.parse(raw);
+      msg = j?.error?.message ?? j?.error ?? j?.message ?? j?.detail ?? raw;
+    } catch {
+      /* not JSON */
+    }
+    const text = typeof msg === 'string' ? msg.trim() : '';
+    return text ? sanitizeUpstreamError(text, 240) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** OpenAI answers 401 with "insufficient permissions … Missing scopes" for a real but restricted key. */
+export function isRestrictedKeyReason(reason: string | undefined): boolean {
+  return !!reason && /insufficient permissions|missing scopes|api\.model\.read/i.test(reason);
 }
 
 /** Accepts OpenAI `{data:[{id}]}` and Gemini-style `{models:[{name}]}` shapes. */
@@ -243,8 +298,7 @@ async function probeProvider(probe: ProviderProbe, apiKey: string): Promise<Prob
         signal,
       });
       if (res.status === 401 || res.status === 403) {
-        await res.body?.cancel().catch(() => undefined);
-        return { name: probe.name, baseUrl: base, ok: false, models: [], status: res.status };
+        return { name: probe.name, baseUrl: base, ok: false, models: [], status: res.status, reason: await refusalReason(res) };
       }
       if (!res.ok) {
         await res.body?.cancel().catch(() => undefined);
@@ -310,17 +364,27 @@ export async function checkListingKey({
 
   const key = apiKey.trim();
   const declared = (models ?? []).map((m) => m.trim().toLowerCase()).filter(Boolean);
+  const recognised = !baseUrl && !probes ? probeForKeyPrefix(key) : null;
   const targets: ProviderProbe[] = baseUrl
     ? [{ name: hostOf(baseUrl), baseUrl: baseUrl.replace(/\/+$/, '') }]
-    : (probes ?? DEFAULT_PROVIDER_PROBES);
+    : recognised
+      ? [recognised]
+      : (probes ?? DEFAULT_PROVIDER_PROBES);
 
   const outcomes = await Promise.all(targets.map((t) => probeProvider(t, key)));
   const passed = outcomes.find((o) => o.ok);
 
   if (!passed) {
+    const only = outcomes[0]!;
     const detail = baseUrl
       ? firstTargetFailure(outcomes[0]!, baseUrl)
-      : `We could not verify this key against any supported provider. ${summarizeFailures(outcomes)}. Set the API base URL your key belongs to, or check the key and try again.`;
+      : recognised
+        ? only.status !== undefined
+          ? isRestrictedKeyReason(only.reason)
+            ? `This ${recognised.name} key is real but restricted: it is not allowed to list models. In your ${recognised.name} dashboard, edit the key and set its permissions to "All" (or allow reading models and using model capabilities), then try again.`
+            : `This looks like a ${recognised.name} key, and ${recognised.name} rejected it (HTTP ${only.status})${only.reason ? `: "${only.reason}"` : ''}. The key is wrong, deleted or revoked, or its account or project is not active. Copy it again from your ${recognised.name} account, or create a new one.`
+          : `This looks like a ${recognised.name} key, but we could not confirm it: ${only.error ?? 'no response'}. Try again in a moment.`
+        : `We could not verify this key against any supported provider. ${summarizeFailures(outcomes)}. Set the API base URL your key belongs to, or check the key and try again.`;
     return { ok: false, provider: null, baseUrl: null, modelCount: 0, models: [], sampleModels: [], detail };
   }
 

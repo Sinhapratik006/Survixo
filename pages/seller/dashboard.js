@@ -5,6 +5,7 @@ import Footer from '../../components/Footer';
 import Button from '../../components/Button';
 import Badge from '../../components/ui/badge';
 import SoldKeys from '../../components/SoldKeys';
+import SellerInference from '../../components/SellerInference';
 import { Trash2 } from 'lucide-react';
 import { cn } from '../../components/lib/cn.js';
 import { api, formatUsd } from '../../lib/api.js';
@@ -248,8 +249,13 @@ export default function SellerDashboard() {
               </div>
             </>
           )}
+
+          <div className="mt-12">
+            <SellerInference />
+          </div>
         </div>
       </div>
+      <Footer />
     </div>
   );
 }

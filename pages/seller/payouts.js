@@ -204,7 +204,7 @@ export default function SellerPayouts() {
                     Payouts
                   </h2>
                   <p className="text-sm text-slate-500 dark:text-slate-400">
-                    Your 32% cut from API key sales, paid weekly (Fridays, UTC).
+                    Your 32% cut from API key sales and your earnings from serving inference, paid weekly (Fridays, UTC).
                   </p>
                 </div>
               </div>
@@ -238,13 +238,13 @@ export default function SellerPayouts() {
               {
                 label: 'Lifetime earnings',
                 value: loading ? '…' : formatUsd(summary?.lifetimeEarningsUsd ?? 0),
-                hint: summary ? `${summary.paidSalesCount} sale${summary.paidSalesCount === 1 ? '' : 's'} paid` : '—',
+                hint: summary ? `${summary.paidSalesCount} key sale${summary.paidSalesCount === 1 ? '' : 's'} · ${summary.inferenceRequestCount ?? 0} requests served` : '—',
                 accent: 'text-emerald-600 dark:text-emerald-400',
               },
               {
                 label: 'Last 7 days',
                 value: loading ? '…' : formatUsd(summary?.last7DaysEarningsUsd ?? 0),
-                hint: summary ? `${summary.last7DaysSalesCount} paid this week` : '—',
+                hint: summary ? `${summary.last7DaysSalesCount} key sales · ${summary.last7DaysInferenceRequests ?? 0} requests this week` : '—',
                 accent: 'text-slate-900 dark:text-white',
               },
             ].map((stat) => (
@@ -270,7 +270,7 @@ export default function SellerPayouts() {
             <ol className="grid sm:grid-cols-3 gap-4 text-sm text-slate-600 dark:text-slate-300">
               <li className="flex gap-2">
                 <span className="flex-none w-5 h-5 rounded-full bg-brand-100 dark:bg-navy-700 text-brand-700 dark:text-brand-300 text-[11px] font-bold flex items-center justify-center">1</span>
-                <span>A buyer purchases your listing. Your 32% cut is credited to your seller balance as soon as payment is confirmed.</span>
+                <span>A buyer purchases your listing, or your server answers a request. Your share is credited to your seller balance as soon as the payment or request succeeds.</span>
               </li>
               <li className="flex gap-2">
                 <span className="flex-none w-5 h-5 rounded-full bg-brand-100 dark:bg-navy-700 text-brand-700 dark:text-brand-300 text-[11px] font-bold flex items-center justify-center">2</span>

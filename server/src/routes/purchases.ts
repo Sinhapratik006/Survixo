@@ -29,11 +29,12 @@ import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { parse } from '../middleware/error.js';
 import { requireOrg } from '../middleware/org.js';
 import { rateLimit, userKey } from '../middleware/rateLimit.js';
-import { decryptSecret, encryptSecret, type EncryptedSecret } from '../security/crypto.js';
+import { encryptSecret } from '../security/crypto.js';
 import { audit } from '../services/audit.js';
 import { clientIp } from '../services/sessions.js';
-import { CheckoutRejected, deliverOrder, isListingSold, loadPurchasableListing } from '../services/orderFulfilment.js';
+import { CheckoutRejected, deliverOrder, isListingSold, loadPurchasableListing, openOrderKey } from '../services/orderFulfilment.js';
 import { platformFeeCentsFromPrice, sellerEarningCentsFromPrice } from '../lib/pricing.js';
+import { playgroundKeyFor } from '../services/playgroundAccess.js';
 import { logger } from '../lib/logger.js';
 
 export const purchasesRouter = Router();
@@ -71,16 +72,6 @@ const keyContext = (id: string) => `purchase:${id}:api_key`;
 
 function sealKey(id: string, plaintext: string): string {
   return JSON.stringify(encryptSecret(plaintext, keyContext(id)));
-}
-
-function openKey(p: Purchase): string | null {
-  if (!p.apiKey) return null;
-  try {
-    return decryptSecret(JSON.parse(p.apiKey) as EncryptedSecret, keyContext(p.id));
-  } catch (err) {
-    logger.error({ err, purchaseId: p.id }, 'could not decrypt purchased api key');
-    return null;
-  }
 }
 
 function manualOrderData(listing: MarketplaceListing, buyerOrgId: string) {
@@ -155,10 +146,12 @@ async function deliverKey(p: PurchaseRow, buyerOrgId: string): Promise<PurchaseR
     order = await prisma.order.findUnique({ where: { id: orderId } });
   }
   if (!order || order.status !== 'PAID' || !order.apiKeyDelivered) return p;
+  const deliveredKey = openOrderKey(order.id, order.apiKeyDelivered);
+  if (!deliveredKey) return p;
 
   await prisma.purchase.updateMany({
     where: { id: p.id, keyDeliveredAt: null },
-    data: { apiKey: sealKey(p.id, order.apiKeyDelivered), keyDeliveredAt: new Date() },
+    data: { apiKey: sealKey(p.id, deliveredKey), keyDeliveredAt: new Date() },
   });
   await audit({ actorUserId: p.userId, action: 'purchase.key_delivered', targetType: 'purchase', targetId: p.id });
   return refetch(p.id);
@@ -187,8 +180,10 @@ function serialize(p: PurchaseRow) {
     createdAt: p.createdAt,
     orderNoSubmittedAt: p.orderNoSubmittedAt,
     verifiedAt: p.verifiedAt,
-    // Never the key before it has been delivered.
-    apiKey: delivered ? openKey(p) : null,
+    // Never the seller's raw key: once delivered, a key that works only in the AI Playground.
+    apiKey: delivered && p.orderId ? playgroundKeyFor(p.orderId) : null,
+    playgroundOnly: true,
+    orderId: p.orderId,
   };
 }
 
@@ -219,7 +214,11 @@ purchasesRouter.post(
     const { listingId } = parse(createSchema, req.body);
     const user = req.auth!.user;
     const buyerOrgId = req.org!.id;
-    const unverified = await prisma.purchase.count({ where: { userId: user.id, paymentVerified: false } });
+    // Purchases whose key sold to someone else (or whose listing is gone) can
+    // never be verified, so they don't count against the limit.
+    const unverified = await prisma.purchase.count({
+      where: { userId: user.id, paymentVerified: false, listing: { is: { isSold: false, buyerCount: 0 } } },
+    });
     if (unverified >= MAX_UNVERIFIED) {
       throw conflict(
         `You already have ${unverified} purchases waiting for verification. Submit their order numbers before buying another key.`,

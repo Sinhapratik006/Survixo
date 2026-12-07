@@ -16,12 +16,14 @@ export default function LoginPage() {
   const [error, setError] = useState(null);
 
   // Return the user to the page they came from (e.g. /seller/create), but only
-  // same-origin relative paths so this can't be an open redirect.
+  // same-origin relative paths so this can't be an open redirect. An allowlist
+  // of characters, not just a "//" check: browsers drop tabs and newlines from
+  // URLs, so "/<tab>/evil.com" would otherwise become "//evil.com".
   const next = router.query.next;
   const safeNext =
-    typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
+    typeof next === 'string' && next.length <= 300 && /^\/(?![/\\])[\w\-./?=&%#~]*$/.test(next)
       ? next
-      : '/marketplace';
+      : '/models';
   // Set by the Google callback when sign-in fails.
   const shownError = error || googleErrorMessage(router.query.error);
 

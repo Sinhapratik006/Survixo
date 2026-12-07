@@ -10,6 +10,67 @@ const MSG_MISMATCH = 'Order number could not be verified. Please check and resub
 const MSG_AWAITING_KEY = 'Payment verified. The seller’s key will appear here shortly.';
 const CONTACT_EMAIL = 'founders@apitradex.com';
 
+// Where buyers send payment. The QR image encodes the same wallet address.
+const PAY_ASSET = 'USDT';
+const PAY_NETWORK = 'Solana';
+const PAY_ADDRESS = '5KTG3LaK18hv9u1qgvchhidnbtaHhBDGopyA6oDW4Sme';
+const PAY_QR_SRC = '/apitradex_qr.png';
+
+function PaymentDetails({ amountUsd, compact = false }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(PAY_ADDRESS);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch { /* clipboard unavailable */ }
+  };
+  return (
+    <div className="rounded-lg border border-slate-200 dark:border-navy-700 p-3 space-y-3">
+      <div className="grid grid-cols-2 gap-2 text-sm">
+        <div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Asset</p>
+          <p className="font-semibold text-slate-900 dark:text-white">{PAY_ASSET}</p>
+        </div>
+        <div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Network</p>
+          <p className="font-semibold text-slate-900 dark:text-white">{PAY_NETWORK}</p>
+        </div>
+        {amountUsd != null && (
+          <div className="col-span-2">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Amount</p>
+            <p className="font-semibold text-slate-900 dark:text-white">{formatUsd(amountUsd)} in {PAY_ASSET}</p>
+          </div>
+        )}
+      </div>
+      <div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">Wallet address</p>
+        <div className="flex items-center gap-2 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-900/60 px-2 py-1.5">
+          <code className="flex-1 min-w-0 break-all font-mono text-xs text-slate-900 dark:text-white">{PAY_ADDRESS}</code>
+          <button
+            type="button"
+            onClick={copy}
+            className="shrink-0 inline-flex items-center gap-1 text-xs text-brand-600 dark:text-brand-400 hover:underline"
+            aria-label="Copy wallet address"
+          >
+            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={PAY_QR_SRC}
+        alt={`QR code for the ${PAY_ASSET} (${PAY_NETWORK}) wallet address`}
+        className={`mx-auto rounded-lg ${compact ? 'w-36' : 'w-48'} h-auto`}
+      />
+      <p className="text-xs text-amber-700 dark:text-amber-300">
+        Send only {PAY_ASSET} on the {PAY_NETWORK} network. Other tokens or networks can&rsquo;t be recovered.
+      </p>
+    </div>
+  );
+}
+
 /**
  * Buying a seller's listing with manual payment verification (Order No.).
  * `buyListing` is the listing the buyer chose to buy (opens Confirm Payment);
@@ -86,8 +147,8 @@ export default function ApiKeyPurchases({ buyListing = null, onCloseBuy = () => 
         <h2 className="text-xl font-bold text-slate-900 dark:text-white">Bought</h2>
       </div>
       <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 mb-3">
-        API keys you have bought. Pick a listing below and choose Buy Now; the seller&rsquo;s key appears here once we
-        have verified your payment.
+        API keys you have bought. Pick a listing below and choose Buy Now; once we have verified your payment you get
+        a playground key here that works in the AI Playground.
       </p>
       {loading ? (
         <p className="py-4 text-sm text-slate-600 dark:text-slate-300">Loading your purchases…</p>
@@ -114,7 +175,7 @@ export default function ApiKeyPurchases({ buyListing = null, onCloseBuy = () => 
 
       {buyListing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-payment-title">
-          <div className="w-full max-w-sm rounded-xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-navy-700 shadow-xl p-5">
+          <div className="w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-navy-700 shadow-xl p-5">
             <div className="flex items-start justify-between gap-3 mb-3">
               <h2 id="confirm-payment-title" className="text-lg font-semibold text-slate-900 dark:text-white">Confirm Payment</h2>
               <button type="button" onClick={onCloseBuy} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" aria-label="Close">
@@ -126,9 +187,12 @@ export default function ApiKeyPurchases({ buyListing = null, onCloseBuy = () => 
               <span className="shrink-0 font-semibold text-slate-900 dark:text-white">{formatUsd(buyListing.priceUsd)}</span>
             </div>
             <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
-              After you confirm, the seller&rsquo;s API key is added to Purchases, locked. Enter the Order No. from
-              your payment to unlock it.
+              Pay to the wallet below, then confirm. The seller&rsquo;s API key is added to Purchases, locked; enter
+              the Order No. from your payment to unlock it.
             </p>
+            <div className="mt-3">
+              <PaymentDetails amountUsd={buyListing.priceUsd} />
+            </div>
             {createError && <p className="mt-3 text-sm text-rose-600 dark:text-rose-400">{createError}</p>}
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="outline" onClick={onCloseBuy} disabled={creating}>Cancel</Button>
@@ -206,8 +270,11 @@ function PurchaseRow({ purchase: p, onUpdated }) {
         )}
       </div>
 
+      {verified && (
+        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">This key works only in the AI Playground, while you are signed in. The seller&rsquo;s real API key is never shown.</p>
+      )}
       {verified ? (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 p-3">
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 p-3">
           <code className="flex-1 min-w-0 break-all font-mono text-xs text-emerald-900 dark:text-emerald-200">{p.apiKey}</code>
           <button
             type="button"
@@ -217,6 +284,14 @@ function PurchaseRow({ purchase: p, onUpdated }) {
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             {copied ? 'Copied' : 'Copy'}
           </button>
+          {p.orderId && (
+            <a
+              href={`/app/playground?purchase=${encodeURIComponent(p.orderId)}`}
+              className="shrink-0 inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-500 transition-colors"
+            >
+              Open in Playground
+            </a>
+          )}
         </div>
       ) : (
         <>
@@ -258,6 +333,12 @@ function PurchaseRow({ purchase: p, onUpdated }) {
             <p className="mt-3 flex items-center gap-2 text-sm text-rose-600 dark:text-rose-400" role="alert">
               <AlertTriangle className="w-4 h-4 shrink-0" /> {MSG_MISMATCH}
             </p>
+          )}
+
+          {p.status === 'awaiting_order_no' && (
+            <div className="mt-3">
+              <PaymentDetails amountUsd={p.amountUsd} compact />
+            </div>
           )}
 
           {showForm && (

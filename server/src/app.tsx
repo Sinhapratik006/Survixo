@@ -16,9 +16,10 @@ import { authRouter } from './routes/auth.js';
 import { publicRouter } from './routes/public.js';
 import { apiKeysRouter } from './routes/apiKeys.js';
 import { dashboardRouter, usageRouter } from './routes/usage.js';
-import { billingRouter, stripeWebhookRouter } from './routes/billing.js';
+import { billingRouter } from './routes/billing.js';
 import { routingRouter } from './routes/routing.js';
 import { playgroundRouter } from './routes/playground.js';
+import { purchasedPlaygroundRouter } from './routes/purchasedPlayground.js';
 import { byokRouter } from './routes/byok.js';
 import { sellersRouter } from './routes/sellers.js';
 import { teamsRouter } from './routes/teams.js';
@@ -66,7 +67,7 @@ export function createApp() {
           imgSrc: ["'self'", 'data:', 'https://lh3.googleusercontent.com'],
           connectSrc: ["'self'"],
           frameAncestors: ["'none'"],
-          formAction: ["'self'", 'https://accounts.google.com', 'https://checkout.stripe.com'],
+          formAction: ["'self'", 'https://accounts.google.com'],
         },
       },
       crossOriginEmbedderPolicy: false,
@@ -81,41 +82,48 @@ export function createApp() {
 
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
-  // Debug: raw body echo (before body parsers)
-  app.use('/debug-body', (req, res) => {
-    let data = '';
-    req.on('data', (chunk) => { data += chunk; });
-    req.on('end', () => {
-      res.json({ data: data.slice(0, 500), contentType: req.headers['content-type'], contentLength: req.headers['content-length'] });
-    });
-  });
-
-  // Raw-body routes must be mounted before JSON parsing.
-  // Use express.raw() for webhook routes that need signature verification.
-  // TODO: express.raw() on specific paths may interfere with express.json() globally.
-  // For now, webhook body is handled via req.body (already parsed by express.json).
-  // Webhook signature verification requires raw body - revisit in production.
-  app.use('/api/billing/stripe/webhook', stripeWebhookRouter);
+  // Raw-body routes (webhook signature checks) must be mounted before JSON parsing.
   app.use('/api/marketplace/webhooks/dodo', dodoWebhookRouter);
 
-  // Custom JSON body parser
+  // JSON body parser: capped at 1 MB (10 MB for the /v1 inference API, whose
+  // prompts can be long or carry images), and decoded only once the whole body
+  // has arrived so multi-byte characters split across chunks stay intact.
   app.use((req, res, next) => {
-    if (req.headers['content-type']?.includes('application/json')) {
-      let data = '';
-      req.on('data', (chunk) => { data += chunk; });
-      req.on('end', () => {
-        try {
-          req.body = data ? JSON.parse(data) : {};
-        } catch {
-          res.status(400).json({ error: { code: 'invalid_json', message: 'Request body is not valid JSON.' } });
-          return;
-        }
-        next();
-      });
-    } else {
+    const MAX_JSON_BYTES = (req.path.startsWith('/v1/') ? 10 : 1) * 1024 * 1024;
+    if (!req.headers['content-type']?.includes('application/json')) {
       req.body = {};
-      next();
+      return next();
     }
+    const declared = Number(req.headers['content-length'] ?? 0);
+    if (declared > MAX_JSON_BYTES) {
+      res.status(413).json({ error: { code: 'payload_too_large', message: 'Request body is too large.' } });
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let aborted = false;
+    req.on('data', (chunk: Buffer) => {
+      if (aborted) return;
+      size += chunk.length;
+      if (size > MAX_JSON_BYTES) {
+        aborted = true;
+        res.status(413).json({ error: { code: 'payload_too_large', message: 'Request body is too large.' } });
+        req.resume();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (aborted) return;
+      const data = Buffer.concat(chunks).toString('utf8');
+      try {
+        req.body = data ? JSON.parse(data) : {};
+      } catch {
+        res.status(400).json({ error: { code: 'invalid_json', message: 'Request body is not valid JSON.' } });
+        return;
+      }
+      next();
+    });
   });
   app.use(cookieParser());
 
@@ -137,6 +145,7 @@ export function createApp() {
   authed.use('/billing', billingRouter);
   authed.use('/routing', routingRouter);
   authed.use('/playground/byok', byokRouter);
+  authed.use('/playground/purchased', purchasedPlaygroundRouter);
   authed.use('/playground', playgroundRouter);
   authed.use('/sellers', sellersRouter);
   authed.use('/orgs', teamsRouter);

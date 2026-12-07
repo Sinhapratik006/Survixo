@@ -7,7 +7,6 @@ import { isPublicAddress, validateOutboundUrl } from '../../src/security/ssrf.js
 import { redactText, sanitizeUpstreamError } from '../../src/security/redact.js';
 import { signWebhook, verifyWebhookSignature } from '../../src/security/webhookSignature.js';
 import { beginGoogleFlow, decodeState, encodeState, safeRedirectPath } from '../../src/services/google.js';
-import { verifyStripeSignature } from '../../src/billing/stripe.js';
 import { hmacHex } from '../../src/security/crypto.js';
 
 describe('envelope encryption', () => {
@@ -148,17 +147,6 @@ describe('webhook signatures', () => {
   it('matches the documented HMAC construction', () => {
     const t = 1_700_000_000;
     expect(signWebhook(secret, body, t)).toBe(`t=${t},v1=${hmacHex(secret, `${t}.${body}`)}`);
-  });
-});
-
-describe('Stripe signature verification', () => {
-  it('accepts valid and rejects invalid signatures', () => {
-    const t = Math.floor(Date.now() / 1000);
-    const raw = '{"id":"evt_1"}';
-    const header = `t=${t},v1=${hmacHex('whsec_stripe', `${t}.${raw}`)}`;
-    expect(verifyStripeSignature(raw, header, 'whsec_stripe')).toBe(true);
-    expect(verifyStripeSignature(raw + 'x', header, 'whsec_stripe')).toBe(false);
-    expect(verifyStripeSignature(raw, undefined, 'whsec_stripe')).toBe(false);
   });
 });
 

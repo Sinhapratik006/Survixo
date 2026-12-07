@@ -7,6 +7,7 @@ import { notFound } from '../lib/errors.js';
 import { microsToUsd, pricePerMToUsd } from '../lib/money.js';
 import { parse } from '../middleware/error.js';
 import { blendedPrice, getCatalog, type CatalogModel } from '../services/catalog.js';
+import { isShowcasedModel, isShowcasedProvider } from '../services/showcase.js';
 import { getOfferMetrics } from '../services/stats.js';
 import { availableAdapters } from '../providers/registry.js';
 import { RELIABILITY_MIN_SAMPLES, RELIABILITY_WINDOW_DAYS } from '../services/reliability.js';
@@ -55,7 +56,8 @@ publicRouter.get('/models', async (req, res) => {
   const caps = q.capability?.split(',').map((s) => s.trim()).filter(Boolean) ?? [];
   const providers = q.provider?.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) ?? [];
   const term = q.search?.trim().toLowerCase();
-  const catalog = await getCatalog();
+  // Closed models stay callable through /v1 but are never listed.
+  const catalog = (await getCatalog()).filter(isShowcasedModel);
   const filtered = catalog.filter((m) => {
     if (term && !`${m.name} ${m.id} ${m.provider.name} ${m.aliases.join(' ')}`.toLowerCase().includes(term)) return false;
     if (caps.length) {
@@ -80,14 +82,20 @@ publicRouter.get('/models', async (req, res) => {
 });
 
 publicRouter.get('/providers', async (_req, res) => {
-  const providers = await prisma.provider.findMany({ include: { _count: { select: { models: true } } }, orderBy: { name: 'asc' } });
-  res.json({ data: providers.map((p) => ({ id: p.id, name: p.name, website: p.website, dataPolicyUrl: p.dataPolicyUrl, modelCount: p._count.models })) });
+  const [providers, catalog] = await Promise.all([prisma.provider.findMany({ orderBy: { name: 'asc' } }), getCatalog()]);
+  const counts = new Map<string, number>();
+  for (const m of catalog) if (isShowcasedModel(m)) counts.set(m.provider.id, (counts.get(m.provider.id) ?? 0) + 1);
+  res.json({
+    data: providers
+      .filter((p) => isShowcasedProvider(p.id) && (counts.get(p.id) ?? 0) > 0)
+      .map((p) => ({ id: p.id, name: p.name, website: p.website, dataPolicyUrl: p.dataPolicyUrl, modelCount: counts.get(p.id) ?? 0 })),
+  });
 });
 
 publicRouter.get('/models/:id', async (req, res) => {
   const catalog = await getCatalog();
   const model = catalog.find((m) => m.id === String(req.params.id) || m.aliases.includes(String(req.params.id).toLowerCase()));
-  if (!model) throw notFound('Model not found', 'model_not_found');
+  if (!model || !isShowcasedModel(model)) throw notFound('Model not found', 'model_not_found');
 
   const since = new Date(Date.now() - 30 * 86_400_000);
   const [offers, benchmarks, history] = await Promise.all([
@@ -132,11 +140,11 @@ publicRouter.get('/benchmarks', async (req, res) => {
   const modelIds = typeof req.query.models === 'string' ? req.query.models.split(',').slice(0, 20) : undefined;
   const results = await prisma.benchmarkResult.findMany({
     where: { isPublic: true, ...(modelIds ? { modelId: { in: modelIds } } : {}) },
-    include: { model: { select: { name: true } } },
+    include: { model: { select: { name: true, providerId: true } } },
     orderBy: { runAt: 'desc' },
     take: 200,
   });
-  res.json({ data: results.map((b) => ({ ...b, modelName: b.model.name, model: undefined, costUsd: microsToUsd(b.costMicros), costMicros: undefined })) });
+  res.json({ data: results.filter((b) => isShowcasedModel({ id: b.modelId, providerId: b.model.providerId })).map((b) => ({ ...b, modelName: b.model.name, model: undefined, costUsd: microsToUsd(b.costMicros), costMicros: undefined })) });
 });
 
 publicRouter.get('/status', async (_req, res) => {

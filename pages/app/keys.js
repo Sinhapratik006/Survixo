@@ -41,7 +41,7 @@ export default function KeysPage() {
   // New accounts shouldn't land on the API keys page; send them to the marketplace instead.
   useEffect(() => {
     if (!loading && keys.length === 0 && showSecret === null) {
-      router.replace('/marketplace');
+      router.replace('/models');
     }
   }, [loading, keys, showSecret, router]);
 
@@ -247,10 +247,9 @@ export default function KeysPage() {
           </div>
           <div className="p-6">
             <div className="flex items-center gap-2 p-3 rounded-lg bg-slate-100 dark:bg-navy-800 border border-slate-200 dark:border-navy-700 mb-4">
-              <span className="text-xs font-mono text-slate-600 dark:text-slate-300">sk_live_</span>
               <span className="text-xs font-mono text-slate-900 dark:text-white select-all">{secretValue}</span>
               <Button variant="ghost" size="icon" onClick={() => {
-                navigator.clipboard.writeText('sk_live_' + secretValue);
+                navigator.clipboard.writeText(secretValue);
               }}>
                 <Copy className="h-4 w-4" />
               </Button>

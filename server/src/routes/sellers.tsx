@@ -17,6 +17,7 @@ import { audit } from '../services/audit.js';
 import { emitEvent } from '../services/events.js';
 import { clientIp } from '../services/sessions.js';
 import { messageAllAdmins } from '../services/adminNotify.js';
+import { isShowcasedModel } from '../services/showcase.js';
 
 export const sellersRouter = Router();
 sellersRouter.use(requireOrg());
@@ -124,6 +125,14 @@ const endpointSchema = z.object({
     .optional(),
 });
 
+/**
+ * Stray characters pasted at the end of an address ("https://host/v1." or
+ * "…/v1/ ") make every request 404, so drop trailing dots, slashes and spaces.
+ */
+export function cleanBaseUrl(raw: string): string {
+  return raw.trim().replace(/[.\/\s]+$/, '');
+}
+
 async function ownedEndpoint(req: Request, id: string) {
   const e = await prisma.sellerEndpoint.findFirst({ where: { id, orgId: req.org!.id } });
   if (!e) throw notFound('Endpoint not found');
@@ -151,9 +160,10 @@ sellersRouter.post('/endpoints', requirePermission('seller:manage'), async (req,
     baseUrl = 'demo://synthetic';
   } else {
     if (!body.baseUrl) throw badRequest('baseUrl is required for OpenAI-compatible endpoints');
-    if (!body.apiKey) throw badRequest('apiKey is required for OpenAI-compatible endpoints');
+    // The API key is optional: self-hosted servers (vLLM, Ollama, llama.cpp,
+    // TGI) often run without one.
     try {
-      baseUrl = (await validateOutboundUrl(body.baseUrl)).toString().replace(/\/+$/, '');
+      baseUrl = (await validateOutboundUrl(cleanBaseUrl(body.baseUrl))).toString().replace(/\/+$/, '');
     } catch (err) {
       if (err instanceof SsrfError) throw badRequest(`Endpoint URL rejected: ${err.message}`, undefined, 'unsafe_url');
       throw err;
@@ -185,7 +195,7 @@ sellersRouter.patch('/endpoints/:id', requirePermission('seller:manage'), async 
   let baseUrl = endpoint.baseUrl;
   if (body.baseUrl) {
     try {
-      baseUrl = (await validateOutboundUrl(body.baseUrl)).toString().replace(/\/+$/, '');
+      baseUrl = (await validateOutboundUrl(cleanBaseUrl(body.baseUrl))).toString().replace(/\/+$/, '');
     } catch (err) {
       if (err instanceof SsrfError) throw badRequest(`Endpoint URL rejected: ${err.message}`, undefined, 'unsafe_url');
       throw err;
@@ -281,6 +291,10 @@ sellersRouter.post('/offers', requirePermission('seller:manage'), async (req, re
   const model = await prisma.model.findUnique({ where: { id: body.modelId } });
   if (!model) throw badRequest('Unknown catalog model');
   if (!model.apiSupported) throw badRequest('This catalog model is not available through the chat API yet');
+  // Sellers host open-weights models on their own hardware. Closed models
+  // (OpenAI, Anthropic, Gemini) are served only through platform-run offers.
+  if (!isShowcasedModel(model) && req.auth!.user.role !== 'ADMIN')
+    throw badRequest('Only open-weights models can be offered. Choose a model you host yourself.', undefined, 'model_not_offerable');
   if (!endpoint.discoveredModels.includes(body.upstreamModel))
     throw badRequest(`"${body.upstreamModel}" is not in the model list reported by this endpoint. Re-verify the endpoint or choose a listed model.`, undefined, 'unverifiable_mapping');
   const duplicate = await prisma.offer.findFirst({ where: { endpointId: endpoint.id, modelId: model.id, upstreamModel: body.upstreamModel, status: { not: 'ARCHIVED' } } });
@@ -436,8 +450,11 @@ sellersRouter.post('/payouts', requirePermission('seller:manage'), rateLimit({ n
   // user's name / email unless they gave others, and the org's payout wallet.
   const wallet = await prisma.cryptoPayoutAccount.findUnique({
     where: { orgId: req.org!.id },
-    select: { walletAddress: true, network: true },
+    select: { walletAddress: true, network: true, isVerified: true },
   });
+  if (!wallet) throw badRequest('Connect a payout wallet before requesting a payout.', undefined, 'payout_wallet_missing');
+  if (!wallet.isVerified)
+    throw badRequest('Your payout wallet is waiting for verification. You can request a payout once our team has approved it.', undefined, 'payout_wallet_unverified');
   const payout = await requestPayout(
     req.org!.id,
     usdToMicros(body.amountUsd),
@@ -445,7 +462,7 @@ sellersRouter.post('/payouts', requirePermission('seller:manage'), rateLimit({ n
     user.id,
     body.email || user.email,
     body.name?.trim() || user.name,
-    wallet ? { address: wallet.walletAddress, network: wallet.network } : null,
+    { address: wallet.walletAddress, network: wallet.network },
   );
   if (!payout) throw badRequest('Insufficient seller balance for this payout', undefined, 'insufficient_seller_balance');
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'seller.payout.requested', targetType: 'payout', targetId: payout.id, ip: clientIp(req), metadata: { amountUsd: body.amountUsd } });

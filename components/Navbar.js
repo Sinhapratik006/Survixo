@@ -9,6 +9,7 @@ import { cn } from './lib/cn.js';
 
 const navLinks = [
   { name: 'Marketplace', href: '/marketplace' },
+  { name: 'Models', href: '/models' },
   { name: 'Buyer', href: '/buyer/marketplace' },
   { name: 'Seller', href: '/seller/dashboard' },
   { name: 'Playground', href: '/app/playground' },

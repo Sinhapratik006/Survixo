@@ -44,7 +44,7 @@ export function cookieValue(res: request.Response, name: string): string | undef
 
 export async function signUp(email = `user${Date.now()}${Math.random().toString(36).slice(2, 6)}@example.com`, password = 'correct-horse-battery'): Promise<Client> {
   const agent = request.agent(getApp());
-  const res = await agent.post('/api/auth/signup').set('origin', ORIGIN).send({ email, password, name: 'Test User' });
+  const res = await agent.post('/api/auth/signup').set('origin', ORIGIN).send({ email, password, name: 'Test User', dateOfBirth: '1990-05-17', favouriteAnimal: 'otter' });
   if (res.status !== 201) throw new Error(`signup failed: ${res.status} ${JSON.stringify(res.body)}`);
   return clientFor(agent, cookieValue(res, 'nx_csrf')!, email);
 }

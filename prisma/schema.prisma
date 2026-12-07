@@ -29,6 +29,8 @@ model User {
   name          String?
   avatarUrl     String?
   passwordHash  String?
+  /// scrypt hash of "<date of birth>|<favourite animal>", the backup way to reset a password when email is unavailable.
+  recoveryHash  String?
   emailVerified Boolean   @default(false)
   role          UserRole  @default(USER)
   theme         String    @default("system")
@@ -672,6 +674,8 @@ model MarketplaceListing {
   currency        String        @default("usd")
   apiKeyEncrypted String // Envelope-encrypted seller API key
   apiKeyPrefix    String? // First 8 chars for buyer display
+  /// API base URL the key was verified against, so purchased keys reach the right provider.
+  baseUrl         String?
   models          String[]      @default([])
   status          ListingStatus @default(DRAFT)
   isSold          Boolean       @default(false)
@@ -715,7 +719,7 @@ model Order {
   paymentTxHash      String?
   paymentConfirmed   Boolean     @default(false)
   paymentConfirmedAt DateTime?
-  apiKeyDelivered    String? // Decrypted API key delivered to buyer after payment
+  apiKeyDelivered    String? // Delivered API key, encrypted (JSON EncryptedSecret, context order:<id>:api_key)
   apiKeyDeliveredAt  DateTime?
   cryptoTxHash       String? // Legacy: kept for backward compatibility
   platformFeeCents   Int         @default(0)

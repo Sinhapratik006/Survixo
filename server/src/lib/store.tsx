@@ -16,6 +16,8 @@ export interface KvStore {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSeconds: number): Promise<void>;
   del(key: string): Promise<void>;
+  /** Get a value and delete it in one step, so only one caller can ever receive it. */
+  take(key: string): Promise<string | null>;
   ping(): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -73,6 +75,11 @@ class MemoryStore implements KvStore {
   async del(key: string) {
     this.data.delete(key);
   }
+  async take(key: string) {
+    const value = this.live(key)?.value ?? null;
+    this.data.delete(key);
+    return value;
+  }
   async ping() {
     return true;
   }
@@ -103,6 +110,9 @@ class RedisStore implements KvStore {
   }
   async del(key: string) {
     await this.client.del(key);
+  }
+  async take(key: string) {
+    return this.client.getdel(key);
   }
   async ping() {
     try {

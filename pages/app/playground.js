@@ -3,7 +3,10 @@ import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import Button from '../../components/Button';
 import { cn } from '../../components/lib/cn.js';
-import { Eye, EyeOff, KeyRound, Send, Trash2, RefreshCw, CheckCircle2, XCircle, Loader2, ExternalLink, Settings2, Unplug } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Send, Trash2, RefreshCw, CheckCircle2, XCircle, Loader2, ExternalLink, Settings2, Unplug, ShoppingBag } from 'lucide-react';
+
+/** Purchased marketplace keys appear as providers with this id prefix. */
+const PURCHASED = 'purchased:';
 import { api, formatTokens } from '../../lib/api.js';
 
 const label = 'block font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted';
@@ -42,7 +45,10 @@ function Meta({ m }) {
 
 export default function PlaygroundPage() {
   const [providers, setProviders] = useState([]);
-  const [providerId, setProviderId] = useState('openai');
+  const [purchased, setPurchased] = useState([]); // [{ id, label, hint }]
+  const [pasteKey, setPasteKey] = useState('');
+  const [pasteError, setPasteError] = useState('');
+  const [providerId, setProviderId] = useState('');
   const [keyInput, setKeyInput] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [keyStatus, setKeyStatus] = useState({}); // providerId -> { status, error }
@@ -58,9 +64,13 @@ export default function PlaygroundPage() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [pageError, setPageError] = useState('');
-  const bottomRef = useRef(null);
+  const chatRef = useRef(null);
 
-  const provider = providers.find((p) => p.id === providerId);
+  const isPurchased = providerId.startsWith(PURCHASED);
+  const purchasedEntry = isPurchased ? purchased.find((x) => PURCHASED + x.id === providerId) : null;
+  const provider = purchasedEntry
+    ? { id: providerId, label: purchasedEntry.label, purchased: true, connected: { hint: purchasedEntry.hint } }
+    : providers.find((p) => p.id === providerId);
   const connected = provider?.connected;
   const status = keyStatus[providerId]?.status ?? (connected ? 'valid' : null);
   const providerModels = models[providerId] ?? [];
@@ -91,13 +101,15 @@ export default function PlaygroundPage() {
     setLoadingModels(true);
     setKeyStatus((s) => ({ ...s, [id]: { status: 'checking' } }));
     try {
-      const res = await api.get(`/api/playground/byok/${id}/models`, { timeoutMs: 30000 });
+      const res = id.startsWith(PURCHASED)
+        ? await api.post('/api/playground/purchased/models', { id: id.slice(PURCHASED.length) }, { timeoutMs: 30000 })
+        : await api.get(`/api/playground/byok/${id}/models`, { timeoutMs: 30000 });
       if (res.data.valid) {
         applyModels(id, res.data.models);
         setKeyStatus((s) => ({ ...s, [id]: { status: 'valid' } }));
       } else {
         setKeyStatus((s) => ({ ...s, [id]: { status: 'invalid', error: res.data.error?.message } }));
-        await loadProviders();
+        if (!id.startsWith(PURCHASED)) await loadProviders();
       }
     } catch (e) {
       setKeyStatus((s) => ({ ...s, [id]: { status: 'valid', error: e.message } }));
@@ -107,22 +119,57 @@ export default function PlaygroundPage() {
   };
 
   useEffect(() => {
-    void loadProviders().then((list) => {
-      const first = list.find((p) => p.connected);
+    const wanted = new URLSearchParams(window.location.search).get('purchase');
+    void Promise.all([
+      loadProviders(),
+      api.get('/api/playground/purchased/keys').then((r) => r.data.data || []).catch(() => []),
+    ]).then(([list, bought]) => {
+      setPurchased(bought);
+      if (wanted && bought.some((b) => b.id === wanted)) {
+        setProviderId(PURCHASED + wanted);
+        return;
+      }
+      if (!list?.length) return;
+      const first = list.find((p) => p.connected) ?? list[0];
       if (first) setProviderId(first.id);
     });
   }, []);
 
-  // Load the model list the first time a connected provider is opened.
+  /** Paste a playground key (atx_pk_…) bought on the marketplace. */
+  const submitPastedKey = async (e) => {
+    e.preventDefault();
+    const key = pasteKey.trim();
+    if (!key) return;
+    setPasteError('');
+    try {
+      const res = await api.post('/api/playground/purchased/models', { key }, { timeoutMs: 30000 });
+      const id = res.data.id;
+      setPurchased((list) => (list.some((x) => x.id === id) ? list : [{ id, label: res.data.label, hint: `${key.slice(0, 13)}…${key.slice(-4)}` }, ...list]));
+      if (res.data.valid) applyModels(PURCHASED + id, res.data.models);
+      setKeyStatus((st) => ({ ...st, [PURCHASED + id]: res.data.valid ? { status: 'valid' } : { status: 'invalid', error: res.data.error?.message } }));
+      setProviderId(PURCHASED + id);
+      setPasteKey('');
+    } catch (err) {
+      setPasteError(err.message || 'This key could not be used.');
+    }
+  };
+
+  // Load the model list the first time a connected provider is opened. Keyed on
+  // a boolean, not the `connected` object: a purchased key's object is rebuilt
+  // on every render, which re-ran this effect and reloaded models in a loop.
+  const isConnected = Boolean(connected);
   useEffect(() => {
     setModelFilter('');
     setKeyInput('');
     setShowKey(false);
-    if (connected && !models[providerId]) void refreshModels(providerId);
-  }, [providerId, connected]);
+    if (isConnected && !models[providerId]) void refreshModels(providerId);
+  }, [providerId, isConnected]);
 
+  // Keep the newest message in view by scrolling the chat box only, never the
+  // whole page (scrollIntoView also moved the window).
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const box = chatRef.current;
+    if (box) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
   }, [messages, sending]);
 
   const connect = async (e) => {
@@ -168,9 +215,9 @@ export default function PlaygroundPage() {
     const t = Number(temperature);
     try {
       const res = await api.post(
-        '/api/playground/byok/chat',
+        isPurchased ? '/api/playground/purchased/chat' : '/api/playground/byok/chat',
         {
-          provider: providerId,
+          ...(isPurchased ? { id: providerId.slice(PURCHASED.length) } : { provider: providerId }),
           model,
           messages: history,
           ...(system.trim() ? { system } : {}),
@@ -199,7 +246,7 @@ export default function PlaygroundPage() {
       <main className="container-page py-8">
         <div className="mb-6">
           <h1 className="text-[28px] font-bold tracking-[-0.03em]">AI API Playground</h1>
-          <p className="mt-1 text-sm text-ink-muted">Bring your own provider key and chat with its models directly. Requests go straight to the provider and are billed to your key.</p>
+          <p className="mt-1 text-sm text-ink-muted">Chat with a key you bought on the marketplace, or bring your own provider key. Bought keys work only here; the seller&rsquo;s real key never reaches your browser.</p>
           {pageError && <p className="mt-2 font-mono text-xs text-rose-400">{pageError}</p>}
         </div>
 
@@ -207,7 +254,42 @@ export default function PlaygroundPage() {
           {/* ── Setup panel ── */}
           <aside className="border border-line-2 bg-[#0a0a0a] p-5 space-y-5 self-start">
             <div>
-              <span className={label}>Provider</span>
+              <span className={cn(label, 'flex items-center gap-1.5')}><ShoppingBag className="h-3.5 w-3.5" /> Purchased keys</span>
+              {purchased.length > 0 && (
+                <div className="mt-2 space-y-1.5">
+                  {purchased.map((x) => (
+                    <button
+                      key={x.id}
+                      type="button"
+                      onClick={() => setProviderId(PURCHASED + x.id)}
+                      className={cn(
+                        'w-full flex items-center gap-2 border px-2.5 py-2 text-left text-[13px] transition-colors',
+                        PURCHASED + x.id === providerId ? 'border-ink-2 text-ink bg-[#111]' : 'border-line-2 text-ink-2 hover:border-ink-faint',
+                      )}
+                    >
+                      <span className="h-1.5 w-1.5 shrink-0 bg-emerald-400" />
+                      <span className="truncate">{x.label}</span>
+                      <span className="ml-auto font-mono text-[10.5px] text-ink-faint">{x.hint.slice(-4)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <form onSubmit={submitPastedKey} className="mt-2 flex gap-1.5">
+                <input
+                  value={pasteKey}
+                  onChange={(e) => setPasteKey(e.target.value)}
+                  placeholder="Paste a key (atx_pk_…)"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={cn(field, 'h-[34px] text-xs font-mono')}
+                />
+                <Button type="submit" size="sm" variant="outline" disabled={!pasteKey.trim()}>Use</Button>
+              </form>
+              {pasteError && <p className="mt-1.5 font-mono text-[11px] leading-snug text-rose-400">{pasteError}</p>}
+            </div>
+
+            <div>
+              <span className={label}>Your own provider key</span>
               <div className="mt-2 grid grid-cols-2 gap-1.5">
                 {providers.map((p) => (
                   <button
@@ -237,9 +319,11 @@ export default function PlaygroundPage() {
                     <KeyRound className="h-3.5 w-3.5 text-ink-faint" />
                     {connected.hint}
                   </span>
-                  <button type="button" onClick={disconnect} className="flex items-center gap-1 font-mono text-[11px] uppercase text-ink-faint hover:text-rose-400" title="Remove this key from the server">
-                    <Unplug className="h-3.5 w-3.5" /> Remove
-                  </button>
+                  {!provider?.purchased && (
+                    <button type="button" onClick={disconnect} className="flex items-center gap-1 font-mono text-[11px] uppercase text-ink-faint hover:text-rose-400" title="Remove this key from the server">
+                      <Unplug className="h-3.5 w-3.5" /> Remove
+                    </button>
+                  )}
                 </div>
               ) : (
                 <form onSubmit={connect} className="mt-2 space-y-2">
@@ -269,7 +353,9 @@ export default function PlaygroundPage() {
               )}
               {keyStatus[providerId]?.error && <p className="mt-2 font-mono text-[11px] leading-snug text-rose-400">{keyStatus[providerId].error}</p>}
               <p className="mt-2 font-mono text-[10.5px] leading-snug text-ink-faint">
-                Encrypted on our server and never sent back to your browser. Removed after 24h of inactivity.{' '}
+                {provider?.purchased
+                  ? 'Bought on the marketplace. It works only here, and the seller’s real key stays on our server.'
+                  : 'Encrypted on our server and never sent back to your browser. Removed after 24h of inactivity.'}{' '}
                 {provider?.keysUrl && (
                   <a href={provider.keysUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-ink-muted hover:text-ink">
                     Get a key <ExternalLink className="h-2.5 w-2.5" />
@@ -346,7 +432,7 @@ export default function PlaygroundPage() {
               </Button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+            <div ref={chatRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
               {!messages.length && (
                 <div className="h-full flex items-center justify-center text-center text-sm text-ink-faint">
                   {model ? 'Ask anything. Responses come live from the selected model.' : 'Add an API key on the left to start chatting.'}
@@ -384,7 +470,6 @@ export default function PlaygroundPage() {
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> Waiting for {model}…
                 </div>
               )}
-              <div ref={bottomRef} />
             </div>
 
             <form onSubmit={send} className="border-t border-line-2 p-3 flex gap-2 items-end">

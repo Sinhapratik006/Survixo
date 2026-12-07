@@ -50,9 +50,9 @@ const schema = z
     GOOGLE_REDIRECT_URI: z.string().url().optional(),
 
     DEMO_MODE: bool(true),
-    BILLING_MODE: z.enum(['demo', 'stripe']).default('demo'),
-    STRIPE_SECRET_KEY: z.string().optional(),
-    STRIPE_WEBHOOK_SECRET: z.string().optional(),
+    // demo = labelled, non-monetary credits (development only); off = no balance top-ups.
+    // 'stripe' is accepted as 'off' so older deployments still boot after Stripe was removed.
+    BILLING_MODE: z.preprocess((v) => (v === 'stripe' ? 'off' : v), z.enum(['demo', 'off']).default('demo')),
     // Inference revenue share for offer sellers (not marketplace listings —
     // those use the fixed 32/76 credit split in lib/pricing.tsx).
     PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(5000).default(500),
@@ -101,7 +101,7 @@ const schema = z
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production') {
       if (v.BILLING_MODE === 'demo')
-        ctx.addIssue({ code: 'custom', path: ['BILLING_MODE'], message: 'Demo billing cannot run in production' });
+        ctx.addIssue({ code: 'custom', path: ['BILLING_MODE'], message: 'Demo billing cannot run in production; set BILLING_MODE=off' });
       if (v.DEMO_MODE)
         ctx.addIssue({ code: 'custom', path: ['DEMO_MODE'], message: 'DEMO_MODE must be false in production' });
       if (!v.REDIS_URL)
@@ -109,8 +109,6 @@ const schema = z
       if (v.ALLOW_INSECURE_ENDPOINTS)
         ctx.addIssue({ code: 'custom', path: ['ALLOW_INSECURE_ENDPOINTS'], message: 'Insecure endpoints are not allowed in production' });
     }
-    if (v.BILLING_MODE === 'stripe' && (!v.STRIPE_SECRET_KEY || !v.STRIPE_WEBHOOK_SECRET))
-      ctx.addIssue({ code: 'custom', path: ['STRIPE_SECRET_KEY'], message: 'Stripe billing requires STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET' });
     if (v.DODO_PAYMENTS_API_KEY && (!v.DODO_PAYMENTS_WEBHOOK_KEY || !v.DODO_PAYMENTS_PRODUCT_ID))
       ctx.addIssue({ code: 'custom', path: ['DODO_PAYMENTS_API_KEY'], message: 'Dodo Payments requires DODO_PAYMENTS_WEBHOOK_KEY and DODO_PAYMENTS_PRODUCT_ID too' });
     if (Boolean(v.GOOGLE_CLIENT_ID) !== Boolean(v.GOOGLE_CLIENT_SECRET))

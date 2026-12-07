@@ -22,9 +22,9 @@ describe('email/password authentication', () => {
   });
 
   it('rejects duplicate emails and weak passwords', async () => {
-    const dup = await request(getApp()).post('/api/auth/signup').set('origin', ORIGIN).send({ email: 'ALICE@example.com', password: 'another-password' });
+    const dup = await request(getApp()).post('/api/auth/signup').set('origin', ORIGIN).send({ email: 'ALICE@example.com', password: 'another-password', dateOfBirth: '1990-05-17', favouriteAnimal: 'otter' });
     expect(dup.status).toBe(409);
-    const weak = await request(getApp()).post('/api/auth/signup').set('origin', ORIGIN).send({ email: 'bob@example.com', password: 'short' });
+    const weak = await request(getApp()).post('/api/auth/signup').set('origin', ORIGIN).send({ email: 'bob@example.com', password: 'short', dateOfBirth: '1990-05-17', favouriteAnimal: 'otter' });
     expect(weak.status).toBe(400);
     expect(weak.body.error.code).toBe('validation_error');
   });

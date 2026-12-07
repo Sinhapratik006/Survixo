@@ -7,6 +7,7 @@ import { apiKeyAuth } from '../middleware/apiKeyAuth.js';
 import { rateLimit, ipKey } from '../middleware/rateLimit.js';
 import { InferenceError, runChatCompletion } from '../services/inference.js';
 import { getCatalog, type CatalogModel } from '../services/catalog.js';
+import { isShowcasedModel } from '../services/showcase.js';
 import { serializeRequest } from './usage.js';
 
 export const v1Router = Router();
@@ -44,7 +45,8 @@ function toOpenAiModel(m: CatalogModel) {
 }
 
 v1Router.get('/models', async (_req, res) => {
-  const catalog = (await getCatalog()).filter((m) => m.apiSupported);
+  // Closed models are unlisted: callable by exact id (below) but not enumerated.
+  const catalog = (await getCatalog()).filter((m) => m.apiSupported && isShowcasedModel(m));
   res.json({ object: 'list', data: catalog.map(toOpenAiModel) });
 });
 

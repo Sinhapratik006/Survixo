@@ -3,7 +3,7 @@ import { LogoMark } from '../components/Logo';
 import { useState } from 'react';
 import Button from '../components/Button';
 import Input from '../components/Input';
-import { Mail, Lock, User, ArrowRight } from 'lucide-react';
+import { Mail, Lock, User, ArrowRight, Calendar, PawPrint } from 'lucide-react';
 import { api } from '../lib/api.js';
 import GoogleSignIn from '../components/GoogleSignIn';
 
@@ -11,6 +11,8 @@ export default function SignupPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [favouriteAnimal, setFavouriteAnimal] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -19,8 +21,8 @@ export default function SignupPage() {
     setError(null);
     setLoading(true);
     try {
-      await api.post('/api/auth/signup', { email, password, name });
-      window.location.href = '/marketplace';
+      await api.post('/api/auth/signup', { email, password, name, dateOfBirth, favouriteAnimal });
+      window.location.href = '/models';
     } catch (err) {
       setError(err.message || 'Unable to create account.');
     } finally {
@@ -72,6 +74,28 @@ export default function SignupPage() {
               leftIcon={<Lock className="w-4 h-4" />}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              className="mb-2"
+            />
+            <Input
+              label="Date of birth"
+              type="date"
+              leftIcon={<Calendar className="w-4 h-4" />}
+              value={dateOfBirth}
+              onChange={(e) => setDateOfBirth(e.target.value)}
+              max={new Date().toISOString().slice(0, 10)}
+              required
+              className="mb-2"
+            />
+            <Input
+              label="Favourite animal"
+              placeholder="e.g. tiger"
+              leftIcon={<PawPrint className="w-4 h-4" />}
+              value={favouriteAnimal}
+              onChange={(e) => setFavouriteAnimal(e.target.value)}
+              required
+              maxLength={40}
+              autoComplete="off"
+              helper="Remember these two answers. They can help you reset your password if email is unavailable. We store them scrambled, never as plain text."
               className="mb-6"
             />
             <div className="flex items-start gap-2">

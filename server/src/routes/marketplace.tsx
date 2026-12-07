@@ -57,9 +57,11 @@ import { clientIp } from '../services/sessions.js';
 import { buyerPriceCents, creditValueCentsFromPrice } from '../lib/pricing.js';
 import { microsToUsd } from '../lib/money.js';
 import { checkListingKey } from '../services/listingKeyHealth.js';
-import { isListingSold } from '../services/orderFulfilment.js';
+import { isListingSold, openOrderKey } from '../services/orderFulfilment.js';
+import { playgroundKeyFor } from '../services/playgroundAccess.js';
 
 export const marketplaceRouter = Router();
+
 
 /**
  * Status to show for a listing. A bought key reads SOLD even when the row still
@@ -171,6 +173,8 @@ marketplaceRouter.get('/listings/:id', async (req, res) => {
       isSoldOut: isListingSold(listing),
       status: displayStatus(listing),
       apiKeyEncrypted: undefined,
+      // The seller's API address (possibly a private server) is not public.
+      baseUrl: undefined,
     },
   });
 });
@@ -205,7 +209,8 @@ const creditValueField = z.coerce.number().min(0.01).max(100_000);
 function normalizeBaseUrl(raw: string): string {
   // Line breaks/tabs come from wrapped pastes and are never valid in a URL;
   // other inner whitespace is kept so "not a url" still fails validation.
-  const v = raw.replace(/[\t\r\n]+/g, '').trim();
+  // Line breaks/tabs and trailing dots, slashes or spaces never belong in the address.
+  const v = raw.replace(/[\t\r\n]+/g, '').trim().replace(/[.\/\s]+$/, '');
   if (!v) return v;
   // An explicit scheme is kept exactly as typed (validated below).
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return v;
@@ -316,6 +321,7 @@ const verifyKeySchema = z.object({
   models: z.array(z.string().min(1).max(200)).optional(),
 });
 
+
 marketplaceRouter.post(
   '/verify-key',
   requirePermission('seller:manage'),
@@ -359,6 +365,7 @@ marketplaceRouter.post('/listings', requirePermission('seller:manage'), async (r
         currency: 'usd',
         apiKeyEncrypted: '',
         apiKeyPrefix,
+        baseUrl: health.baseUrl ?? null,
         models: body.models,
         status: 'ACTIVE',
         maxBuyers: body.maxBuyers ?? null,
@@ -418,6 +425,26 @@ const listingUpdateSchema = z.object({
   status: z.enum(['ACTIVE', 'PAUSED', 'ARCHIVED']).optional(),
 });
 
+/**
+ * Order No. purchases are paid outside the site, so the buyer may already have
+ * sent money. Counts those with an order number waiting for the team, or
+ * confirmed recently enough that the buyer may still be paying.
+ */
+const MANUAL_PAYMENT_WINDOW_MS = 24 * 60 * 60 * 1000;
+function manualPurchasesInFlight(listingId: string) {
+  return prisma.purchase.count({
+    where: {
+      listingId,
+      paymentVerified: false,
+      keyDeliveredAt: null,
+      OR: [
+        { orderNoUser: { not: null } },
+        { createdAt: { gte: new Date(Date.now() - MANUAL_PAYMENT_WINDOW_MS) } },
+      ],
+    },
+  });
+}
+
 async function ownedListing(req: Request, id: string) {
   const l = await prisma.marketplaceListing.findFirst({
     where: { id, sellerOrgId: req.org!.id },
@@ -434,11 +461,21 @@ marketplaceRouter.patch('/listings/:id', requirePermission('seller:manage'), asy
     throw badRequest('This API key has been sold, so the listing can no longer be changed.', undefined, 'listing_sold');
   }
 
+  // Pausing or archiving would stop delivery to a buyer who may already have paid.
+  if (body.status !== undefined && body.status !== 'ACTIVE' && (await manualPurchasesInFlight(listing.id)) > 0) {
+    throw badRequest(
+      'A buyer has confirmed a purchase of this key and may already have paid. It cannot be paused until our team has settled that purchase.',
+      undefined,
+      'pending_manual_purchase',
+    );
+  }
+
   // A rotated key must pass the same health gate as a brand-new listing,
   // otherwise a seller could swap in garbage after the fact.
   // A rotated key also re-derives the locked title, so it always names the
   // provider of the key buyers will actually receive.
   let rotatedTitle: string | undefined;
+  let rotatedBaseUrl: string | null | undefined;
   if (body.apiKey !== undefined) {
     const health = await checkListingKey({
       apiKey: body.apiKey,
@@ -447,10 +484,12 @@ marketplaceRouter.patch('/listings/:id', requirePermission('seller:manage'), asy
     });
     if (!health.ok) throw badRequest(health.detail, undefined, 'invalid_api_key');
     rotatedTitle = listingTitleFor(health);
+    rotatedBaseUrl = health.baseUrl ?? null;
   }
 
   const updateData: Record<string, unknown> = {};
   if (rotatedTitle !== undefined) updateData.title = rotatedTitle;
+  if (rotatedBaseUrl !== undefined) updateData.baseUrl = rotatedBaseUrl;
   if (body.description !== undefined) updateData.description = body.description;
   const newCreditValueUsd = body.creditValueUsd ?? body.priceUsd;
   if (newCreditValueUsd !== undefined) updateData.priceCents = buyerPriceCents(Math.round(newCreditValueUsd * 100));
@@ -475,7 +514,8 @@ marketplaceRouter.patch('/listings/:id', requirePermission('seller:manage'), asy
     targetType: 'listing',
     targetId: listing.id,
     ip: clientIp(req),
-    metadata: body as never,
+    // Never log the key itself: only that it was rotated.
+    metadata: { ...body, apiKey: body.apiKey !== undefined ? '[rotated]' : undefined } as never,
   });
 
   res.json({
@@ -518,6 +558,15 @@ marketplaceRouter.delete('/listings/:id', requirePermission('seller:manage'), as
       'A buyer is part-way through checkout on this listing. Give it a few minutes to complete or expire, then try again.',
       undefined,
       'pending_orders',
+    );
+  }
+
+  const manualInFlight = await manualPurchasesInFlight(listing.id);
+  if (manualInFlight > 0) {
+    throw badRequest(
+      'A buyer has confirmed a purchase of this key and may already have paid. It cannot be deleted until our team has settled that purchase.',
+      undefined,
+      'pending_manual_purchase',
     );
   }
 
@@ -574,6 +623,7 @@ const checkoutSchema = z.object({
   listingId: z.string().min(1),
   method: z.enum(['card', 'usdc']).default('card'),
 });
+
 
 marketplaceRouter.post(
   '/checkout',
@@ -712,7 +762,8 @@ marketplaceRouter.get('/orders/:id/api-key', async (req, res) => {
   if (order.status !== 'PAID') {
     throw badRequest('API key is only available after payment succeeds');
   }
-  if (!order.apiKeyDelivered) {
+  const deliveredKey = openOrderKey(order.id, order.apiKeyDelivered);
+  if (!deliveredKey) {
     throw badRequest('API key has not been delivered for this order yet');
   }
 
@@ -722,7 +773,9 @@ marketplaceRouter.get('/orders/:id/api-key', async (req, res) => {
     listingTitle: order.listing.title,
     seller: sellerDisplayName(order.listing.sellerOrg),
     apiKeyPrefix: order.listing.apiKeyPrefix,
-    apiKey: order.apiKeyDelivered,
+    // Never the seller's raw key: a key that works only in the AI Playground.
+    apiKey: playgroundKeyFor(order.id),
+    playgroundOnly: true,
     deliveredAt: order.apiKeyDeliveredAt,
   });
 });
@@ -860,11 +913,11 @@ function nextWeeklyPayoutDate(): Date {
   return next;
 }
 
-marketplaceRouter.get('/payout-summary', async (req, res) => {
+marketplaceRouter.get('/payout-summary', requirePermission('seller:view'), async (req, res) => {
   const orgId = req.org!.id;
   const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000);
 
-  const [org, pending, paid, last7] = await Promise.all([
+  const [org, pending, paid, last7, inference, inference7] = await Promise.all([
     prisma.organization.findUniqueOrThrow({
       where: { id: orgId },
       select: { sellerBalanceMicros: true },
@@ -884,17 +937,34 @@ marketplaceRouter.get('/payout-summary', async (req, res) => {
       _sum: { sellerEarningCents: true },
       _count: { _all: true },
     }),
+    // Earnings from serving inference on the seller's own hardware.
+    prisma.inferenceRequest.aggregate({
+      where: { sellerOrgId: orgId, status: 'SUCCESS' },
+      _sum: { sellerEarningMicros: true },
+      _count: { _all: true },
+    }),
+    prisma.inferenceRequest.aggregate({
+      where: { sellerOrgId: orgId, status: 'SUCCESS', createdAt: { gte: sevenDaysAgo } },
+      _sum: { sellerEarningMicros: true },
+      _count: { _all: true },
+    }),
   ]);
+  const keySales = (paid._sum.sellerEarningCents ?? 0) / 100;
+  const keySales7 = (last7._sum.sellerEarningCents ?? 0) / 100;
 
   res.json({
     availableBalanceUsd: microsToUsd(org.sellerBalanceMicros),
     pendingPayoutUsd: microsToUsd(pending._sum.amountMicros),
     pendingPayoutCount: pending._count._all,
-    lifetimeEarningsUsd: (paid._sum.sellerEarningCents ?? 0) / 100,
+    lifetimeEarningsUsd: keySales + microsToUsd(inference._sum.sellerEarningMicros),
+    inferenceEarningsUsd: microsToUsd(inference._sum.sellerEarningMicros),
+    inferenceRequestCount: inference._count._all,
+    keySalesEarningsUsd: keySales,
     grossSalesUsd: (paid._sum.amountCents ?? 0) / 100,
     paidSalesCount: paid._count._all,
-    last7DaysEarningsUsd: (last7._sum.sellerEarningCents ?? 0) / 100,
+    last7DaysEarningsUsd: keySales7 + microsToUsd(inference7._sum.sellerEarningMicros),
     last7DaysSalesCount: last7._count._all,
+    last7DaysInferenceRequests: inference7._count._all,
     minPayoutUsd: MIN_PAYOUT_USD,
     schedule: 'weekly',
     payoutDay: 'Friday',
@@ -935,14 +1005,14 @@ const payoutAccountSchema = z
     }
   });
 
-marketplaceRouter.get('/payout-account', async (req, res) => {
+marketplaceRouter.get('/payout-account', requirePermission('seller:view'), async (req, res) => {
   const account = await prisma.cryptoPayoutAccount.findUnique({
     where: { orgId: req.org!.id },
   });
   res.json({ account: account ? { ...account, walletAddress: `••••${account.walletAddress.slice(-4)}` } : null });
 });
 
-marketplaceRouter.post('/payout-account', async (req, res) => {
+marketplaceRouter.post('/payout-account', requirePermission('seller:manage'), async (req, res) => {
   const body = parse(payoutAccountSchema, req.body);
 
   const user = req.auth?.user;

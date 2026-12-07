@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { microsToUsd } from '../lib/money.js';
 import { blendedPrice, getCatalog } from './catalog.js';
+import { isShowcasedModel } from './showcase.js';
 import { budgetStatus } from './budget.js';
 
 export type OptimizerAction =
@@ -74,6 +75,7 @@ export async function analyzeUsage(orgId: string) {
       .filter(
         (m) =>
           m.id !== current.id &&
+          isShowcasedModel(m) &&
           m.apiSupported &&
           m.bestOffer &&
           [...currentCaps].every((c) => m.capabilities.some((x) => x.capability === c)) &&

@@ -22,7 +22,7 @@ const sortLabels = {
 
 const MODELS_ABOUT = {
   "title": "How model pricing works on ApiTradeX",
-  "intro": "This page lists every AI model available through the ApiTradeX API, together with the cheapest live offer from independent sellers. Prices are shown per million tokens, separately for input and output, next to the provider’s official list price so you can see the discount at a glance.",
+  "intro": "This page lists the open-weights models available through the ApiTradeX API, together with the cheapest live offer from independent GPU owners. Prices are shown per million tokens, separately for input and output, next to the provider’s official list price so you can see the discount at a glance.",
   "items": [
     {
       "q": "Where do the prices come from?",

@@ -65,9 +65,12 @@ export default function LegalPage() {
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">Seller Ecosystem</h3>
                     <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Sellers set their own prices and earn the share of each sale or request shown when they list.
-                      Sellers can request a payout of their earned balance at any time once it reaches $25; the amount
-                      is reserved immediately and paid in a weekly batch every Friday (UTC), after platform fees.
+                      Sellers serve open-weights models on hardware they own or control, set their own prices per
+                      million tokens, and earn the price of each successful request minus the platform fee. Sellers must
+                      have the right to serve the models they offer under those models&rsquo; licenses. Sellers who list
+                      API keys earn the share shown when they list. Sellers can request a payout of their earned balance
+                      at any time once it reaches $25; the amount is reserved immediately and paid in a weekly batch
+                      every Friday (UTC).
                     </p>
                   </div>
                 </div>
@@ -81,9 +84,11 @@ export default function LegalPage() {
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">Marketplace Purchases</h3>
                     <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Each marketplace listing is one seller&rsquo;s API key and can be bought once. The key is released
-                      to the buyer only after payment is confirmed, whether by card, USDC or order-number verification
-                      by our team. If a key is sold to another buyer before your payment is confirmed, we refund you.
+                      Each marketplace listing is one seller&rsquo;s API key and can be bought once. After payment is
+                      confirmed, whether by card, USDC or order-number verification by our team, the buyer gets a
+                      playground key that works only in the ApiTradeX AI Playground; the seller&rsquo;s API key itself is
+                      never disclosed to the buyer. If a key is sold to another buyer before your payment is confirmed,
+                      we refund you.
                     </p>
                   </div>
                 </div>

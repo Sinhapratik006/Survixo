@@ -8,6 +8,7 @@ import Card from '../../components/Card';
 import Badge from '../../components/ui/badge';
 import CryptoPaymentModal from '../../components/CryptoPaymentModal';
 import ApiKeyPurchases from '../../components/ApiKeyPurchases';
+import BuyerOverview from '../../components/BuyerOverview';
 import { api, formatUsd, formatTokens, formatPct } from '../../lib/api.js';
 import { cn } from '../../components/lib/cn.js';
 import { Eye, EyeOff, Copy, Check, KeyRound, ShoppingBag, CreditCard, Coins, Receipt, X } from 'lucide-react';
@@ -240,6 +241,7 @@ export default function BuyerMarketplacePage() {
 
       <div className="py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <BuyerOverview />
           <ApiKeyPurchases buyListing={manualBuy} onCloseBuy={() => setManualBuy(null)} onKeyDelivered={refreshListings} />
 
           <div className="bg-white dark:bg-navy-800/50 rounded-xl p-6 mb-8 shadow-sm">
@@ -302,7 +304,7 @@ export default function BuyerMarketplacePage() {
                 API Key Listings
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-300">
-                Browse available API key listings from certified sellers
+                Browse available API key listings. Every key is checked live before it is listed.
               </p>
             </div>
           </div>
@@ -373,7 +375,8 @@ export default function BuyerMarketplacePage() {
               <h2 className="text-xl font-bold text-slate-900 dark:text-white">My Purchases</h2>
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-300 mb-5">
-              Keys stay hidden until your payment succeeds. Reveal, then copy when you need it.
+              Once paid, you get a playground key that works only in the AI Playground. The seller&rsquo;s real API
+              key is never shown.
             </p>
 
             {ordersLoading ? (
@@ -411,7 +414,7 @@ export default function BuyerMarketplacePage() {
                               {busyOrder === o.id ? 'Revealing…' : key ? (
                                 <span className="flex items-center gap-1"><EyeOff className="w-3.5 h-3.5" /> Hide</span>
                               ) : (
-                                <span className="flex items-center gap-1"><Eye className="w-3.5 h-3.5" /> Reveal key</span>
+                                <span className="flex items-center gap-1"><Eye className="w-3.5 h-3.5" /> Show playground key</span>
                               )}
                             </Button>
                           ) : o.paymentMethod === 'usdc_base' && o.payment && (o.status === 'PENDING' || o.status === 'CANCELLED') ? (
@@ -437,7 +440,21 @@ export default function BuyerMarketplacePage() {
                             {copiedId === o.id ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                             {copiedId === o.id ? 'Copied' : 'Copy'}
                           </button>
+                          <a
+                            href={`/app/playground?purchase=${encodeURIComponent(o.id)}`}
+                            className="shrink-0 inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-500 transition-colors"
+                          >
+                            Open in Playground
+                          </a>
                         </div>
+                      )}
+                      {isPaid && (
+                        <a
+                          href={`/app/playground?purchase=${encodeURIComponent(o.id)}`}
+                          className="mt-2 inline-block text-xs text-brand-600 dark:text-brand-400 hover:underline"
+                        >
+                          Use this key in the AI Playground →
+                        </a>
                       )}
                     </li>
                   );
@@ -544,7 +561,7 @@ export default function BuyerMarketplacePage() {
                 <p className="mt-1 text-slate-600 dark:text-slate-300 break-words">
                   {checkoutResult.state === 'checking' && 'Checking with Dodo Payments. This usually takes a few seconds.'}
                   {checkoutResult.state === 'paid' &&
-                    `${checkoutResult.title ? `“${checkoutResult.title}” is yours. ` : ''}Reveal the key under My purchases.`}
+                    `${checkoutResult.title ? `“${checkoutResult.title}” is yours. ` : ''}Use it in the AI Playground from My purchases.`}
                   {checkoutResult.state === 'failed' && 'You were not charged. You can try again any time.'}
                   {checkoutResult.state === 'refunded' &&
                     'The listing was no longer available, so your payment was refunded automatically.'}

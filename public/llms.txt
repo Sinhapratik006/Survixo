@@ -1,19 +1,25 @@
 # ApiTradeX
 
-> ApiTradeX is a two-sided AI inference marketplace. Developers call 50+ AI models (GPT, Claude, Gemini, Llama, DeepSeek, Mistral, Qwen and more) through one OpenAI-compatible API, and each request is routed to the cheapest healthy seller offer. Independent sellers list inference capacity at their own per-million-token prices and get paid out.
+> ApiTradeX is two marketplaces in one. An open inference marketplace: independent GPU owners and developers host open-weights models (Llama, Mistral, Qwen, DeepSeek, Gemma, Phi and more) on their own hardware, and developers call them through one OpenAI-compatible API, routed to the cheapest healthy offer. And an API key marketplace: sellers list AI model API keys below face value, and each key sells to one buyer.
 
 Key facts:
 - OpenAI-compatible: point any OpenAI SDK at the ApiTradeX base URL and use an ApiTradeX API key; chat completions, streaming and tool calls work as-is.
-- Routing: the router picks the cheapest seller that passes health checks and meets the latency budget; a failing seller is skipped and failed attempts are never billed.
-- Billing: prepaid balance, debited per token, with optional hard spend caps per API key.
-- Sellers: anyone with an account can create a listing, set input and output prices per million tokens, and request payouts.
+- Routing: the router picks the cheapest seller offer that passes health checks; a failing seller is skipped and failed attempts are never billed.
+- Selling inference: connect your own OpenAI-compatible server (vLLM, Ollama, llama.cpp, TGI, LM Studio), set input and output prices per million tokens, pass an automated test and go live.
+- API key listings: each listing is one seller's key, priced at 76% of the face value of its credit and checked live before listing. Buyers pay USDT on Solana and enter their Order No.; once the ApiTradeX team verifies the payment they get a playground key that works only in the ApiTradeX AI Playground; the seller's real key is never shown. Sellers earn 32%.
+- Payouts: weekly every Friday (UTC), minimum $25.
 
 ## Pages
 
-- [Home](https://www.apitradex.com/): Overview of the API, the marketplace and selling inference, plus FAQ.
-- [Models and prices](https://www.apitradex.com/models): Every available model with the cheapest live offer and the discount versus provider list price.
-- [Credit marketplace](https://www.apitradex.com/marketplace): Prepaid API credit bundles listed by sellers.
-- [Documentation](https://www.apitradex.com/docs): Quickstart, authentication, routing policies, budget guards, error codes and the seller guide.
+- [Home](https://www.apitradex.com/): Overview of the API, the marketplaces and selling, plus FAQ.
+- [API key marketplace](https://www.apitradex.com/marketplace): API keys listed by sellers.
+- [Models and prices](https://www.apitradex.com/models): Open-weights models with the cheapest live offer and the discount versus the provider's list price.
+- [Documentation](https://www.apitradex.com/docs): Quickstart, authentication, routing, budget guards, error codes and the seller guide.
+
+## Contact
+
+- Email: founders@apitradex.com
+- X: https://x.com/APITradex
 
 ## Optional
 

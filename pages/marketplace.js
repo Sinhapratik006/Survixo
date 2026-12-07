@@ -9,20 +9,20 @@ import { cn } from '../components/lib/cn.js';
 import { api, formatUsd } from '../lib/api.js';
 
 const MARKETPLACE_ABOUT = {
-  "title": "About the API credit marketplace",
-  "intro": "The ApiTradeX marketplace lets sellers list prepaid API credit bundles for AI inference, usually below the face value of the credits. Buyers pay once and spend the credits through the same OpenAI-compatible API used for every model on the platform.",
+  "title": "About the API key marketplace",
+  "intro": "The ApiTradeX marketplace lets sellers list API keys for AI models below the face value of the credit on the key. Each listing is one real key and sells to one buyer.",
   "items": [
     {
       "q": "What is a listing?",
-      "a": "A listing is a bundle of inference credits offered by a seller at a fixed price. Each listing shows the price you pay, the credit value you receive and the seller who offers it."
+      "a": "A listing is one seller’s API key for a model provider. It shows the price you pay and the face value of the credit on the key. Every key is checked live against its provider before it is listed."
     },
     {
-      "q": "Who can sell credits?",
-      "a": "Any verified ApiTradeX account can become a seller from the seller dashboard, create a listing, set its price and request payouts once it has earnings."
+      "q": "Who can sell keys?",
+      "a": "Anyone with an ApiTradeX account can create a listing from the seller dashboard. A key is listed at 76% of its face value and the seller earns 32%, paid out in a weekly batch."
     },
     {
       "q": "How are purchases protected?",
-      "a": "Purchases are settled through the platform ledger, so credits are only released to the buyer’s balance once payment clears, and sellers are paid out from completed orders."
+      "a": "Once your payment is verified you get a playground key that works only in the AI Playground; the seller’s real API key is never shown to you. If the key is sold to another buyer before your payment is verified, we refund you."
     }
   ]
 };
@@ -67,9 +67,9 @@ export default function MarketplacePage() {
       <div className="py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-6">
-            <h1 className="text-h1 text-slate-900 dark:text-white mb-1">API credit marketplace</h1>
+            <h1 className="text-h1 text-slate-900 dark:text-white mb-1">API key marketplace</h1>
             <p className="text-slate-600 dark:text-slate-300">
-              Buy discounted AI inference credits from verified sellers and spend them through one OpenAI-compatible API.
+              Buy API keys for AI models below face value. Every key is checked live before it is listed.
             </p>
           </div>
           <div className="bg-white dark:bg-navy-800/50 rounded-xl p-6 mb-8 shadow-sm">
@@ -132,7 +132,7 @@ export default function MarketplacePage() {
                 API Key Listings
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Browse available API key listings from certified sellers
+                Browse available API key listings. Every key is checked live before it is listed.
               </p>
             </div>
           </div>

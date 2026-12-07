@@ -1,6 +1,6 @@
 import Head from 'next/head';
 import { useRouter } from 'next/router';
-import { SITE_URL, SITE_NAME, DEFAULT_IMAGE, LAST_UPDATED, ORGANIZATION_LD, routeMeta } from '../lib/seo.js';
+import { SITE_URL, SITE_NAME, DEFAULT_IMAGE, LAST_UPDATED, ORGANIZATION_LD, X_HANDLE, routeMeta } from '../lib/seo.js';
 
 /**
  * Site-wide <head>: title, description, canonical, robots, Open Graph and
@@ -57,6 +57,7 @@ export default function Seo({ jsonLd = [] }) {
       <meta property="og:image" content={DEFAULT_IMAGE} />
       {canonical && <meta property="og:url" content={canonical} />}
       <meta name="twitter:card" content="summary" />
+      <meta name="twitter:site" content={X_HANDLE} />
       <meta name="twitter:title" content={meta.title} />
       <meta name="twitter:description" content={meta.description} />
 

@@ -10,9 +10,11 @@ const sections = [
     title: 'What we collect',
     body: [
       'Account details: your email address, your name, and your profile picture if you sign in with Google. If you use a password we store only a salted scrypt hash of it, never the password itself.',
+      'Account recovery answers: if you sign up with email and password, we ask for your date of birth and favourite animal. We store them only as one salted scrypt hash, never as plain text, and use them only to let you reset your password when email is unavailable.',
       'Sign-in sessions: a session cookie, plus the IP address and browser user agent of each session, so you can stay signed in and we can spot misuse.',
       'API usage: for every request we record which model was asked for, which seller served it, token counts, cost, latency and status. This is what your balance, usage pages and budget guards are built on.',
-      'Marketplace activity: listings you create, purchases and orders, the order numbers you submit for payment verification, and, for sellers, your payout wallet address, name and email.',
+      'Seller activity: the model servers and offers you connect, their health checks and earnings, and your payout wallet address, name and email.',
+      'Marketplace activity: API key listings you create, purchases and orders, and the order numbers you submit for payment verification.',
       'Messages you send to other users or to our team through the site.',
       'Security records: an audit log of sensitive actions (for example sign-ins, key changes, payout requests and revealing a purchased key), with the time and IP address.',
     ],
@@ -27,14 +29,15 @@ const sections = [
   {
     title: 'API keys and secrets',
     body: [
-      'API keys that sellers list, keys you connect for bring-your-own-key use, and keys you buy are encrypted at rest (AES-256-GCM). They are decrypted only to make a request on your behalf, or to show a key to the person who owns or bought it.',
+      'Keys for sellers\' model servers, keys you connect for bring-your-own-key use, API keys that sellers list and API keys you buy are encrypted at rest (AES-256-GCM). They are decrypted only to make a request on your behalf, or to show a key to the person who owns or bought it.',
       'Your ApiTradeX platform keys are stored only as keyed hashes, so we cannot show them to you again after they are created.',
     ],
   },
   {
     title: 'Payments',
     body: [
-      'Card payments are handled by Dodo Payments; we never receive or store your card number. USDC payments happen on the public Base blockchain, so the paying wallet address and transaction are visible to anyone. For payments verified by order number, we store the order numbers you and our team enter.',
+      'Marketplace purchases are paid in USDT on the Solana network to the ApiTradeX wallet shown at checkout. Blockchain payments are public: the paying wallet address and the transaction are visible to anyone. To verify your payment we store the order number you enter and the one our team records.',
+      'Where card or USDC checkout is offered: card payments are handled by Dodo Payments, and we never receive or store your card number; USDC payments happen on the public Base blockchain.',
     ],
   },
   {

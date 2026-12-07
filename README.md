@@ -127,7 +127,7 @@ All configuration is in environment variables, validated at startup (`server/src
 | `ENCRYPTION_MASTER_KEY` | 32 bytes base64. Key-encryption key for envelope-encrypted secrets |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Enable Google sign-in |
 | `DEMO_MODE` | Enables the synthetic demo adapter and demo offers. **Must be false in production** |
-| `BILLING_MODE` | `demo` (labelled, non-monetary credits) or `stripe` (requires `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`) |
+| `BILLING_MODE` | `demo` (labelled, non-monetary credits, development only) or `off` (no balance top-ups; required in production) |
 | `PLATFORM_FEE_BPS` | Platform fee deducted from seller earnings (500 = 5%) |
 | `ALLOW_INSECURE_ENDPOINTS`, `PRIVATE_ENDPOINT_ALLOWLIST` | Narrow, explicit exceptions to SSRF rules (development only) |
 | `ADMIN_EMAILS` | Accounts that get the platform admin role (payout processing, adjustments, incidents) |
@@ -175,7 +175,7 @@ The flow is covered by integration tests with a stubbed Google gateway (`server/
 
 ## Testing
 
-- **Backend unit tests** (`server/tests/unit`): routing eligibility and every routing mode, policy merging, money math, fee split, reliability score, backoff ladder, token estimation, SSRF address classification and URL validation, envelope encryption, API-key generation and hashing, password hashing, redaction, webhook and Stripe signatures, Google OAuth state/PKCE/redirect safety, Model Match analysis, benchmark grading.
+- **Backend unit tests** (`server/tests/unit`): routing eligibility and every routing mode, policy merging, money math, fee split, reliability score, backoff ladder, token estimation, SSRF address classification and URL validation, envelope encryption, API-key generation and hashing, password hashing, redaction, webhook signatures, Google OAuth state/PKCE/redirect safety, Model Match analysis, benchmark grading.
 - **Integration tests** (`server/tests/integration`, real PostgreSQL through supertest):
   - auth: sign-up/login/logout, CSRF and origin checks, 401s on protected routes, the full Google flow including state mismatch, unverified email, open-redirect attempts and pre-account takeover
   - API keys: shown once, stored hashed, revoke/rotate, per-key RPM limits
@@ -227,7 +227,6 @@ Responses include `nexovra: { request_id, seller, cost_usd, baseline_cost_usd, e
 - **Logging**: pino with redaction of auth headers, cookies, keys and prompts. Upstream errors are sanitized before reaching buyers (no URLs, IPs or keys).
 - **Data retention**: prompts and completions are **not stored by default**. Organizations can opt in to secret-redacted prompt retention for 7 or 30 days (used for replay). Request metadata retention is configurable (7–365 days). Account and organization deletion are available.
 - **Webhooks**: `Nexovra-Signature: t=…,v1=HMAC-SHA256(secret, "t.body")` with a 5-minute tolerance. Deliveries are claimed with `SKIP LOCKED` and retried with backoff (30 s → 6 h).
-- **Payments**: a Stripe credit is applied **only** from a signature-verified webhook, and is idempotent per Checkout session. The redirect back from Stripe never credits an account.
 
 ---
 
@@ -256,7 +255,6 @@ Responses include `nexovra: { request_id, seller, cost_usd, baseline_cost_usd, e
 **Production integrations still required**
 
 - **Google OAuth credentials** (the code is complete; a real round trip needs your client ID and secret).
-- **Stripe**: Checkout and webhook verification are implemented over the REST API but have not been exercised against a live Stripe account. Set `BILLING_MODE=stripe` and the keys, then test in Stripe test mode.
 - **Payout provider**: payout requests reserve seller funds and are recorded, but **no money is transferred**. An admin records the outcome (`POST /api/admin/payouts/:id`, `PAID` requires an external reference).
 - **Real seller supply**: connect any OpenAI-compatible endpoint (vLLM, TGI, Ollama behind HTTPS, hosted providers) on the Seller page. ApiTradeX can't attest that a seller serves the exact model it advertises.
 - **Email delivery**: email verification and member invitations by email are not implemented. Members must already have an account.
@@ -284,7 +282,7 @@ Responses include `nexovra: { request_id, seller, cost_usd, baseline_cost_usd, e
 │   │   │                      offer validation & health, events, webhooks, workers, model match, optimizer, benchmark
 │   │   ├── providers/         adapter interface, openai_compatible, demo, registry
 │   │   ├── routing/           engine (pure), candidates, policy, token estimation
-│   │   ├── billing/           ledger (holds, settlement, credits, payouts), Stripe
+│   │   ├── billing/           ledger (holds, settlement, credits, payouts)
 │   │   ├── security/          crypto (envelope), API keys, passwords, SSRF-safe fetch, redaction, webhook signatures
 │   │   └── scripts/           seed data, ledger reconciliation
 │   └── tests/{unit,integration}

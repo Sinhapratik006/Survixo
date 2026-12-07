@@ -10,11 +10,43 @@
 import type { MarketplaceListing, Order, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { usdToMicros } from '../lib/money.js';
-import { decryptSecret } from '../security/crypto.js';
+import { decryptSecret, encryptSecret, type EncryptedSecret } from '../security/crypto.js';
 import { logger } from '../lib/logger.js';
 import { emitEvent } from './events.js';
 
 export class CheckoutRejected extends Error {}
+
+const orderKeyContext = (orderId: string) => `order:${orderId}:api_key`;
+
+/** Encrypts a delivered key for Order.apiKeyDelivered. */
+export function sealOrderKey(orderId: string, plaintext: string): string {
+  return JSON.stringify(encryptSecret(plaintext, orderKeyContext(orderId)));
+}
+
+function isEncryptedSecret(v: unknown): v is EncryptedSecret {
+  return !!v && typeof v === 'object' && typeof (v as EncryptedSecret).ciphertext === 'string' && typeof (v as EncryptedSecret).wrappedKey === 'string';
+}
+
+/**
+ * Reads Order.apiKeyDelivered. Rows written before keys were encrypted hold
+ * the plain key; those are returned as-is until the backfill script seals them.
+ */
+export function openOrderKey(orderId: string, stored: string | null): string | null {
+  if (!stored) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stored);
+  } catch {
+    return stored;
+  }
+  if (!isEncryptedSecret(parsed)) return stored;
+  try {
+    return decryptSecret(parsed, orderKeyContext(orderId));
+  } catch (err) {
+    logger.error({ err, orderId }, 'could not decrypt delivered api key');
+    return null;
+  }
+}
 /** Thrown inside the fulfilment transaction when another sale claimed the listing first. */
 class ListingAlreadySold extends Error {}
 
@@ -68,7 +100,7 @@ export async function deliverOrder(
       data: {
         ...payment.fields,
         status: 'PAID',
-        apiKeyDelivered: apiKey,
+        apiKeyDelivered: sealOrderKey(order.id, apiKey),
         apiKeyDeliveredAt: new Date(),
       },
     });

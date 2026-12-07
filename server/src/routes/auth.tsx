@@ -16,16 +16,34 @@ import { randomBytes } from 'node:crypto';
 import { store } from '../lib/store.js';
 import { mailConfigured, sendMail } from '../services/mailer.js';
 import { revokeAllSessions } from '../services/sessions.js';
-import { loginThrottle, recordLoginFailure, recordLoginSuccess } from '../security/loginThrottle.js';
+import { loginThrottle, recordLoginSuccess } from '../security/loginThrottle.js';
 import { logger } from '../lib/logger.js';
 
 export const authRouter = Router();
 
 const password = z.string().min(10, 'Password must be at least 10 characters').max(128);
+// Account-recovery answers: date of birth (YYYY-MM-DD) and favourite animal.
+const dateOfBirth = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter your date of birth')
+  .refine((v) => {
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v && d.getUTCFullYear() >= 1900 && d.getTime() < Date.now();
+  }, 'Enter a valid date of birth');
+const favouriteAnimal = z.string().trim().min(2, 'Enter your favourite animal').max(40, 'Keep the animal name under 40 characters');
+
+/** Both answers in one canonical string, so they are hashed together and checked together. */
+export function recoveryAnswer(dob: string, animal: string): string {
+  return `${dob.trim()}|${animal.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()}`;
+}
+
 const signupSchema = z.object({
   email: z.string().trim().email().max(254),
   password,
   name: z.string().trim().min(1).max(100).optional(),
+  dateOfBirth,
+  favouriteAnimal,
 });
 const loginSchema = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(128) });
 
@@ -74,6 +92,10 @@ authRouter.post('/signup', authLimiter, authHourlyLimiter, async (req, res) => {
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } }))
     throw conflict('An account with this email already exists. Sign in instead.', 'email_taken');
   const user = await createUserWithWorkspace({ email, name: body.name, passwordHash: await hashPassword(body.password), emailVerified: false });
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { recoveryHash: await hashPassword(recoveryAnswer(body.dateOfBirth, body.favouriteAnimal)) },
+  });
   await createSession(res, req, user.id);
   await audit({ actorUserId: user.id, action: 'auth.signup.password', ip: clientIp(req) });
   res.status(201).json({ ok: true });
@@ -86,10 +108,9 @@ authRouter.post('/login', authLimiter, authHourlyLimiter, loginGuard, async (req
   // Always run a hash comparison to keep timing similar for unknown accounts.
   const ok = user?.passwordHash ? await verifyPassword(body.password, user.passwordHash) : (await verifyPassword(body.password, await getDummyHash()), false);
   if (!user || !ok || user.deletedAt) {
-    await recordLoginFailure(req, email);
     throw unauthorized('Incorrect email or password.', 'invalid_credentials');
   }
-  await recordLoginSuccess(email);
+  await recordLoginSuccess(email, req);
   await createSession(res, req, user.id);
   await audit({ actorUserId: user.id, action: 'auth.login.password', ip: clientIp(req) });
   res.json({ ok: true });
@@ -210,9 +231,9 @@ authRouter.post('/password/forgot', forgotLimiter, async (req, res) => {
 authRouter.post('/password/reset', authLimiter, async (req, res) => {
   const body = parse(resetSchema, req.body);
   const key = resetKey(body.token);
-  const userId = await store.get(key);
+  // Taken atomically: two simultaneous requests can't both use one link.
+  const userId = await store.take(key);
   if (!userId) throw new HttpError(400, 'invalid_reset_token', 'This reset link is invalid or has expired. Request a new one.');
-  await store.del(key);
 
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, deletedAt: true } });
   if (!user || user.deletedAt) throw new HttpError(400, 'invalid_reset_token', 'This reset link is invalid or has expired. Request a new one.');
@@ -225,5 +246,53 @@ authRouter.post('/password/reset', authLimiter, async (req, res) => {
   const signedOut = await revokeAllSessions(user.id);
   clearSessionCookies(res);
   await audit({ actorUserId: user.id, action: 'auth.password_reset.completed', ip: clientIp(req), metadata: { sessionsRevoked: signedOut } });
+  res.json({ ok: true });
+});
+
+// ───────────── Backup reset: date of birth + favourite animal ─────────────
+//
+// POST /api/auth/password/recover { email, dateOfBirth, favouriteAnimal, password }
+//
+// Only available while email is not configured: the emailed link stays the
+// main way to reset. The answers are easy for others to find or guess, so the
+// endpoint is tightly limited: 5 attempts per IP per 15 minutes, and an
+// account locks for an hour after 5 wrong answers. Every failure gives the
+// same reply, whether or not the account exists.
+
+const RECOVER_MAX_FAILURES = 5;
+const RECOVER_LOCK_SECONDS = 3600;
+const recoverLimiter = rateLimit({ name: 'pw-recover', windowSeconds: 900, max: 5, key: ipKey });
+const recoverFailKey = (email: string) => `pwrecover-fail:${sha256Hex(email)}`;
+const recoverSchema = z.object({ email: z.string().trim().email().max(254), dateOfBirth, favouriteAnimal, password });
+const RECOVER_MISMATCH = 'These details do not match our records. Check your email, date of birth and favourite animal.';
+
+authRouter.post('/password/recover', recoverLimiter, async (req, res) => {
+  if (mailConfigured()) {
+    throw new HttpError(403, 'recovery_unavailable', 'Use the reset link we email you instead.');
+  }
+  const body = parse(recoverSchema, req.body);
+  const email = normalizeEmail(body.email);
+  const failKey = recoverFailKey(email);
+  // Count the attempt before checking the answers, so a burst of parallel
+  // requests can't all slip in under the limit; a correct answer clears it.
+  if ((await store.incr(failKey, RECOVER_LOCK_SECONDS)) > RECOVER_MAX_FAILURES) {
+    throw new HttpError(429, 'recovery_locked', 'Too many wrong answers for this account. Try again in an hour, or email founders@apitradex.com.');
+  }
+
+  const user = await prisma.user.findUnique({ where: { email }, select: { id: true, recoveryHash: true, deletedAt: true } });
+  const answer = recoveryAnswer(body.dateOfBirth, body.favouriteAnimal);
+  // Always run a hash comparison so response time doesn't reveal whether the account exists.
+  const ok = user?.recoveryHash ? await verifyPassword(answer, user.recoveryHash) : (await verifyPassword(answer, await getDummyHash()), false);
+  if (!user || user.deletedAt || !ok) {
+    if (user) await audit({ actorUserId: user.id, action: 'auth.password_recover.failed', ip: clientIp(req) });
+    throw new HttpError(400, 'recovery_mismatch', RECOVER_MISMATCH);
+  }
+
+  await store.del(failKey);
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(body.password) } });
+  await recordLoginSuccess(email);
+  const signedOut = await revokeAllSessions(user.id);
+  clearSessionCookies(res);
+  await audit({ actorUserId: user.id, action: 'auth.password_recover.completed', ip: clientIp(req), metadata: { sessionsRevoked: signedOut } });
   res.json({ ok: true });
 });

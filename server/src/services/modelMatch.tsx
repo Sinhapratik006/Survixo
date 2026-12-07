@@ -1,4 +1,5 @@
 import { blendedPrice, getCatalog, type CatalogModel } from './catalog.js';
+import { isShowcasedModel } from './showcase.js';
 
 export interface TaskAnalysis {
   capabilities: string[];
@@ -77,7 +78,7 @@ export interface Recommendation {
 export async function recommendModels(input: MatchInput) {
   const analysis = analyzeTask(input.task);
   const required = [...new Set([...analysis.capabilities, ...(input.requiredCapabilities ?? [])])];
-  const catalog = (await getCatalog()).filter((m) => m.apiSupported && m.capabilities.some((c) => c.capability === 'chat'));
+  const catalog = (await getCatalog()).filter((m) => m.apiSupported && isShowcasedModel(m) && m.capabilities.some((c) => c.capability === 'chat'));
   const excluded: Array<{ modelId: string; name: string; reasons: string[] }> = [];
   const eligible: CatalogModel[] = [];
 

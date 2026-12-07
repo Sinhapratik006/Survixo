@@ -1,4 +1,4 @@
-import express, { Router } from 'express';
+import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
@@ -8,7 +8,6 @@ import { parse } from '../middleware/error.js';
 import { requireOrg, requirePermission } from '../middleware/org.js';
 import { rateLimit, userKey } from '../middleware/rateLimit.js';
 import { creditBalance } from '../billing/ledger.js';
-import { createCheckoutSession, handleStripeEvent, verifyStripeSignature } from '../billing/stripe.js';
 import { budgetStatus, orgBudgetScope, projectBudgetScope } from '../services/budget.js';
 import { audit } from '../services/audit.js';
 import { clientIp } from '../services/sessions.js';
@@ -16,22 +15,6 @@ import { logger } from '../lib/logger.js';
 import { randomBase62 } from '../lib/ids.js';
 
 export const billingRouter = Router();
-
-/** Stripe webhook: raw body required for signature verification. Mounted before JSON parsing. */
-export const stripeWebhookRouter = Router();
-stripeWebhookRouter.post('/', express.raw({ type: 'application/json', limit: '1mb' }), async (req, res) => {
-  if (env.BILLING_MODE !== 'stripe' || !env.STRIPE_WEBHOOK_SECRET) return res.status(404).json({ error: { code: 'not_found', message: 'Stripe is not enabled' } });
-  const raw = (req.body as Buffer).toString('utf8');
-  if (!verifyStripeSignature(raw, req.get('stripe-signature'), env.STRIPE_WEBHOOK_SECRET))
-    return res.status(400).json({ error: { code: 'invalid_signature', message: 'Invalid signature' } });
-  try {
-    await handleStripeEvent(JSON.parse(raw));
-    res.json({ received: true });
-  } catch (err) {
-    logger.error({ err }, 'stripe webhook handling failed');
-    res.status(500).json({ error: { code: 'internal_error', message: 'Webhook handling failed' } });
-  }
-});
 
 billingRouter.use(requireOrg());
 
@@ -84,7 +67,7 @@ billingRouter.get('/transactions', requirePermission('billing:view'), async (req
 const DEMO_CREDIT_CAP_USD = 100;
 const amountSchema = z.object({ amountUsd: z.number().positive() });
 
-/** DEMO BILLING ONLY: adds clearly labelled, non-monetary credit. Disabled when BILLING_MODE=stripe (and in production). */
+/** DEMO BILLING ONLY: adds clearly labelled, non-monetary credit. Disabled when BILLING_MODE=off (always the case in production). */
 billingRouter.post(
   '/demo-credit',
   requirePermission('billing:manage'),
@@ -106,14 +89,6 @@ billingRouter.post(
     res.status(201).json({ ok: true });
   },
 );
-
-billingRouter.post('/checkout', requirePermission('billing:manage'), async (req, res) => {
-  if (env.BILLING_MODE !== 'stripe') throw new HttpError(409, 'payments_not_configured', 'Card payments are not configured on this server (BILLING_MODE=demo).');
-  const { amountUsd } = parse(amountSchema.extend({ amountUsd: z.number().min(5).max(5000) }), req.body);
-  const session = await createCheckoutSession({ orgId: req.org!.id, amountCents: Math.round(amountUsd * 100), email: req.auth!.user.email, userId: req.auth!.user.id });
-  await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'billing.checkout_started', ip: clientIp(req), metadata: { amountUsd, sessionId: session.id } });
-  res.json({ url: session.url });
-});
 
 // ───────────── Smart Budget Guard ─────────────
 

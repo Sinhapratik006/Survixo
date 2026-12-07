@@ -30,8 +30,6 @@ set('PRIVATE_ENDPOINT_ALLOWLIST', '127.0.0.1');
 set('GOOGLE_CLIENT_ID', 'test-client-id.apps.googleusercontent.com');
 set('GOOGLE_CLIENT_SECRET', 'test-client-secret');
 delete process.env.REDIS_URL;
-delete process.env.STRIPE_SECRET_KEY;
-delete process.env.STRIPE_WEBHOOK_SECRET;
 
 let provided: string | undefined;
 try {

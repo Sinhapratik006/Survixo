@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import Navbar from '../components/Navbar';
 import PageAbout from '../components/PageAbout';
 import Footer from '../components/Footer';
@@ -21,37 +20,31 @@ const sections = [
     title: 'Quickstart',
     desc: 'Get your first API key and make your first inference request in under 2 minutes.',
     icon: Zap,
-    href: '/docs/quickstart',
   },
   {
     title: 'Authentication',
     desc: 'Sign in with Google OAuth or email/password. All requests use API keys or session cookies.',
     icon: ShieldCheck,
-    href: '/docs/auth',
   },
   {
     title: 'Routing Policies',
-    desc: 'Configure smart routing by cost, quality, latency, or custom rules per model.',
+    desc: 'Route each request by cost, latency or quality, or a balance of all three.',
     icon: Server,
-    href: '/docs/routing',
   },
   {
     title: 'Budget Guards',
-    desc: 'Set spend limits, per-user quotas, and real-time alerts to control inference costs.',
+    desc: 'Set a hard spend limit and alerts on each API key to control inference costs.',
     icon: DollarSign,
-    href: '/docs/budget',
   },
   {
     title: 'Error Codes',
     desc: 'Reference for HTTP status codes, inference errors, and retry handling.',
     icon: FileCode,
-    href: '/docs/errors',
   },
   {
     title: 'Seller Guide',
-    desc: 'List your own models, set your own pricing, and earn from inference traffic.',
+    desc: 'List an API key you no longer need, or connect your own vLLM, Ollama, llama.cpp or TGI server and earn from every request.',
     icon: Users,
-    href: '/docs/sellers',
   },
 ];
 
@@ -83,18 +76,12 @@ export default function DocsPage() {
                 Find guides, API references, and integration help for the ApiTradeX inference API.
               </p>
             </div>
-            <div className="hidden md:flex items-center gap-3">
-              <Button variant="outline" className="text-sm">
-                Open API reference
-              </Button>
-            </div>
           </div>
 
           <div className="grid md:grid-cols-3 gap-6">
             {sections.map((s, i) => (
               <Card
                 key={s.title}
-                hover
                 className="group p-6"
                 style={{ animationDelay: `${i * 0.08}s` }}
               >
@@ -102,15 +89,9 @@ export default function DocsPage() {
                   <s.icon className="w-5 h-5" />
                 </div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-3">{s.title}</h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-6">
+                <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
                   {s.desc}
                 </p>
-                <Link
-                  href={s.href}
-                  className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1 hover:gap-2 transition-all"
-                >
-                  Read guide <ArrowRight className="w-3 h-3" />
-                </Link>
               </Card>
             ))}
           </div>
@@ -123,12 +104,14 @@ export default function DocsPage() {
                     Need help integrating?
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300">
-                    Join our Discord or email support for priority assistance.
+                    Email us at founders@apitradex.com or message us on X at @APITradex.
                   </p>
                 </div>
-                <Button size="lg" className="shadow-xl shadow-brand-500/25">
-                  Contact sales <ArrowRight className="w-4 h-4" />
-                </Button>
+                <a href="mailto:founders@apitradex.com">
+                  <Button size="lg" className="shadow-xl shadow-brand-500/25">
+                    Email us <ArrowRight className="w-4 h-4" />
+                  </Button>
+                </a>
               </div>
             </div>
           </div>

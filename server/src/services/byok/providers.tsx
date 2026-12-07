@@ -365,6 +365,11 @@ const gemini: ByokProvider = {
 
 export const BYOK_PROVIDERS: ByokProvider[] = [openai, anthropic, gemini, groq, deepseek, mistral, xai, openrouter];
 
+/** An adapter for any OpenAI-compatible API at `baseUrl` (used for purchased keys from other providers). */
+export function openAiCompatibleAt(baseUrl: string, label: string): ByokProvider {
+  return openAiCompatible({ id: 'custom', label, baseUrl: baseUrl.replace(/\/+$/, ''), keyPlaceholder: '', keysUrl: '' });
+}
+
 export function getByokProvider(id: string): ByokProvider | undefined {
   return BYOK_PROVIDERS.find((p) => p.id === id);
 }
