@@ -22,7 +22,7 @@ export default function SignupPage() {
     setLoading(true);
     try {
       await api.post('/api/auth/signup', { email, password, name, dateOfBirth, favouriteAnimal });
-      window.location.href = '/models';
+      window.location.href = '/app/playground';
     } catch (err) {
       setError(err.message || 'Unable to create account.');
     } finally {

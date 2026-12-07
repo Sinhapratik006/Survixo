@@ -37,7 +37,7 @@ function GoogleMark() {
  * route, which redirects to Google and back to `redirect` once signed in.
  * Renders nothing when the server has no Google credentials configured.
  */
-export default function GoogleSignIn({ redirect = '/models', label = 'Continue with Google' }) {
+export default function GoogleSignIn({ redirect = '/app/playground', label = 'Continue with Google' }) {
   const [enabled, setEnabled] = useState(null);
   const [leaving, setLeaving] = useState(false);
 

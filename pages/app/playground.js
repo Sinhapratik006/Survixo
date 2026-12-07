@@ -49,6 +49,7 @@ export default function PlaygroundPage() {
   const [pasteKey, setPasteKey] = useState('');
   const [pasteError, setPasteError] = useState('');
   const [providerId, setProviderId] = useState('');
+  const [mode, setMode] = useState('own'); // 'own' | 'purchased'
   const [keyInput, setKeyInput] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [keyStatus, setKeyStatus] = useState({}); // providerId -> { status, error }
@@ -126,6 +127,7 @@ export default function PlaygroundPage() {
     ]).then(([list, bought]) => {
       setPurchased(bought);
       if (wanted && bought.some((b) => b.id === wanted)) {
+        setMode('purchased');
         setProviderId(PURCHASED + wanted);
         return;
       }
@@ -134,6 +136,17 @@ export default function PlaygroundPage() {
       if (first) setProviderId(first.id);
     });
   }, []);
+
+  const switchMode = (next) => {
+    if (next === mode) return;
+    setMode(next);
+    if (next === 'own') {
+      const first = providers.find((p) => p.connected) ?? providers[0];
+      setProviderId(first ? first.id : '');
+    } else {
+      setProviderId(purchased[0] ? PURCHASED + purchased[0].id : '');
+    }
+  };
 
   /** Paste a playground key (atx_pk_…) bought on the marketplace. */
   const submitPastedKey = async (e) => {
@@ -147,6 +160,7 @@ export default function PlaygroundPage() {
       setPurchased((list) => (list.some((x) => x.id === id) ? list : [{ id, label: res.data.label, hint: `${key.slice(0, 13)}…${key.slice(-4)}` }, ...list]));
       if (res.data.valid) applyModels(PURCHASED + id, res.data.models);
       setKeyStatus((st) => ({ ...st, [PURCHASED + id]: res.data.valid ? { status: 'valid' } : { status: 'invalid', error: res.data.error?.message } }));
+      setMode('purchased');
       setProviderId(PURCHASED + id);
       setPasteKey('');
     } catch (err) {
@@ -253,8 +267,33 @@ export default function PlaygroundPage() {
         <div className="grid lg:grid-cols-[340px_1fr] gap-5">
           {/* ── Setup panel ── */}
           <aside className="border border-line-2 bg-[#0a0a0a] p-5 space-y-5 self-start">
+            <div className="grid grid-cols-2 border border-line-2" role="tablist" aria-label="Key type">
+              {[
+                ['own', 'Your own key', KeyRound],
+                ['purchased', 'Purchased key', ShoppingBag],
+              ].map(([id, text, Icon]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === id}
+                  onClick={() => switchMode(id)}
+                  className={cn(
+                    'flex items-center justify-center gap-1.5 px-2 py-2 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors',
+                    mode === id ? 'bg-ink text-[#0a0a0a]' : 'text-ink-muted hover:text-ink',
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" /> {text}
+                </button>
+              ))}
+            </div>
+
+            {mode === 'purchased' && (
             <div>
               <span className={cn(label, 'flex items-center gap-1.5')}><ShoppingBag className="h-3.5 w-3.5" /> Purchased keys</span>
+              {purchased.length === 0 && (
+                <p className="mt-2 text-xs text-ink-faint">No purchased keys yet. Buy one on the marketplace, or paste a playground key below.</p>
+              )}
               {purchased.length > 0 && (
                 <div className="mt-2 space-y-1.5">
                   {purchased.map((x) => (
@@ -287,9 +326,11 @@ export default function PlaygroundPage() {
               </form>
               {pasteError && <p className="mt-1.5 font-mono text-[11px] leading-snug text-rose-400">{pasteError}</p>}
             </div>
+            )}
 
+            {mode === 'own' && (
             <div>
-              <span className={label}>Your own provider key</span>
+              <span className={label}>Provider</span>
               <div className="mt-2 grid grid-cols-2 gap-1.5">
                 {providers.map((p) => (
                   <button
@@ -307,10 +348,12 @@ export default function PlaygroundPage() {
                 ))}
               </div>
             </div>
+            )}
 
+            {provider && (
             <div>
               <div className="flex items-center justify-between">
-                <span className={label}>API key</span>
+                <span className={label}>{provider.purchased ? 'Purchased key' : 'API key'}</span>
                 <StatusBadge status={status} />
               </div>
               {connected ? (
@@ -363,6 +406,7 @@ export default function PlaygroundPage() {
                 )}
               </p>
             </div>
+            )}
 
             {connected && (
               <div>

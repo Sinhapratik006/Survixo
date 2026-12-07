@@ -23,7 +23,7 @@ export default function LoginPage() {
   const safeNext =
     typeof next === 'string' && next.length <= 300 && /^\/(?![/\\])[\w\-./?=&%#~]*$/.test(next)
       ? next
-      : '/models';
+      : '/app/playground';
   // Set by the Google callback when sign-in fails.
   const shownError = error || googleErrorMessage(router.query.error);
 

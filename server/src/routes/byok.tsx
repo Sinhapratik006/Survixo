@@ -34,13 +34,10 @@ function errorBody(err: unknown) {
   return { code: 'internal_error', message: 'The request could not be completed.', upstreamStatus: null };
 }
 
-const UNLISTED_BYOK_PROVIDERS = new Set(['openai', 'anthropic', 'gemini']);
-
 byokRouter.get('/providers', async (req, res) => {
   const userId = req.auth!.user.id;
-  // Closed-model providers (OpenAI, Anthropic, Gemini) still work but aren't listed.
   const data = await Promise.all(
-    BYOK_PROVIDERS.filter((p) => !UNLISTED_BYOK_PROVIDERS.has(p.id)).map(async (p) => ({ id: p.id, label: p.label, keyPlaceholder: p.keyPlaceholder, keysUrl: p.keysUrl, connected: await getByokKeyInfo(userId, p.id) })),
+    BYOK_PROVIDERS.map(async (p) => ({ id: p.id, label: p.label, keyPlaceholder: p.keyPlaceholder, keysUrl: p.keysUrl, connected: await getByokKeyInfo(userId, p.id) })),
   );
   res.json({ data });
 });
