@@ -37,7 +37,7 @@ const ways = [
     n: '03',
     title: 'Sell',
     desc: 'List an API key you no longer need, or connect your own GPUs and get paid for every request.',
-    href: '/seller/dashboard',
+    href: '/sell-inference',
     go: 'Start selling',
     vis: 'sell',
   },

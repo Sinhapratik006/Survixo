@@ -23,6 +23,7 @@ const columns = [
   {
     title: 'Sell',
     links: [
+      { name: 'Sell your GPU', href: '/sell-inference' },
       { name: 'Seller dashboard', href: '/seller/dashboard' },
       { name: 'Create listing', href: '/seller/create' },
       { name: 'Payouts', href: '/seller/payouts' },
