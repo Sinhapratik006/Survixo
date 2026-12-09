@@ -642,7 +642,7 @@ export default function PlaygroundPage() {
           {pageError && <p className="mt-2 font-mono text-xs text-rose-400">{pageError}</p>}
         </div>
 
-        <div className="grid lg:grid-cols-[340px_1fr] gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-5">
           {/* ── Setup panel ── */}
           <aside className="border border-line-2 bg-[#0a0a0a] p-5 space-y-5 self-start">
             <div className="grid grid-cols-2 border border-line-2" role="tablist" aria-label="Key type">
@@ -902,7 +902,7 @@ export default function PlaygroundPage() {
           </aside>
 
           {/* ── Chat ── */}
-          <section className="border border-line-2 bg-[#0a0a0a] flex flex-col h-[calc(100vh-220px)] min-h-[480px]">
+          <section className="min-w-0 border border-line-2 bg-[#0a0a0a] flex flex-col h-[calc(100vh-220px)] min-h-[480px]">
             <div className="flex items-center justify-between gap-3 border-b border-line-2 px-4 py-2.5">
               <div className="flex min-w-0 items-center gap-3">
                 <div className="flex shrink-0 border border-line-2" role="tablist" aria-label="Output">
@@ -935,7 +935,7 @@ export default function PlaygroundPage() {
             </div>
 
             {historyError && <p className="border-b border-line-2 px-4 py-1.5 font-mono text-[11px] text-rose-400">{historyError}</p>}
-            <div className="relative flex-1 min-h-0 flex flex-col">
+            <div className="relative flex-1 min-h-0 min-w-0 flex flex-col">
             {showHistory && (
               <div className="absolute inset-y-0 right-0 z-10 flex w-full max-w-[340px] flex-col border-l border-line-2 bg-[#0a0a0a] shadow-2xl">
                 <div className="flex items-center justify-between border-b border-line-2 px-3 py-2">
@@ -970,7 +970,7 @@ export default function PlaygroundPage() {
                 </div>
               </div>
             )}
-            <div ref={chatRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+            <div ref={chatRef} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-4 py-4 space-y-4">
               {!messages.length && (
                 <div className="h-full flex items-center justify-center text-center text-sm text-ink-faint">
                   {!activeModel
@@ -994,7 +994,7 @@ export default function PlaygroundPage() {
                     <CopyButton text={m.content} className="mt-1" />
                   </div>
                 ) : (
-                  <div key={m.id ?? i} className="max-w-[92%]">
+                  <div key={m.id ?? i} className="min-w-0 max-w-[92%]">
                     {m.error ? (
                       <div className="border border-rose-500/40 bg-rose-500/5 px-3.5 py-2.5">
                         <div className="font-mono text-[11px] uppercase tracking-[0.06em] text-rose-400">API error{m.error.code ? ` · ${m.error.code}` : ''}</div>
@@ -1017,7 +1017,7 @@ export default function PlaygroundPage() {
                         )}
                       </>
                     )}
-                    <div className="flex items-end justify-between gap-3">
+                    <div className="flex min-w-0 items-end justify-between gap-3">
                       <Meta m={m} />
                       {!m.kind && !m.error && <CopyButton text={m.content} label="Copy reply" className="shrink-0" />}
                     </div>

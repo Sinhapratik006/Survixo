@@ -147,7 +147,7 @@ export function PreviewModal({ doc, onClose }) {
 
 function CodeBlock({ block, onPreview }) {
   return (
-    <div className="my-2 border border-line-2 bg-[#070707]">
+    <div className="my-2 min-w-0 max-w-full border border-line-2 bg-[#070707]">
       <div className="flex items-center justify-between gap-3 border-b border-line-2 px-3 py-1.5">
         <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-ink-faint">{block.lang || 'code'}</span>
         <div className="flex items-center gap-4">
@@ -159,7 +159,7 @@ function CodeBlock({ block, onPreview }) {
           <CopyButton text={block.code} />
         </div>
       </div>
-      <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-relaxed text-ink-2">
+      <pre className="max-w-full overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-relaxed text-ink-2">
         <code>{block.code}</code>
       </pre>
     </div>
@@ -175,7 +175,7 @@ export function MessageContent({ text, onPreview }) {
     return <CodeBlock block={{ type: 'code', lang: 'html', code: blocks[0].text.trim() }} onPreview={() => onPreview(buildPreviewDoc(blocks[0].text, []))} />;
   }
   return (
-    <div className="text-sm leading-relaxed text-ink-2 break-words">
+    <div className="min-w-0 max-w-full text-sm leading-relaxed text-ink-2 break-words">
       {blocks.map((b, i) =>
         b.type === 'code' ? (
           <CodeBlock key={i} block={b} onPreview={looksLikeHtml(b) ? () => onPreview(buildPreviewDoc(b.code, blocks)) : undefined} />
