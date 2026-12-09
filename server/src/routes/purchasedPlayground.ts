@@ -7,6 +7,7 @@ import { deadline } from '../security/ssrf.js';
 import { ByokError } from '../services/byok/providers.js';
 import { mountMediaRoutes } from './playgroundMedia.js';
 import { listPlaygroundKeys, playgroundKeyFor, PlaygroundKeyError, resolvePlaygroundKey } from '../services/playgroundAccess.js';
+import { getKeyUsage, recordKeyUsage, requestCost } from '../services/playgroundUsage.js';
 
 /**
  * AI Playground with a purchased API key. The buyer identifies the purchase by
@@ -17,6 +18,7 @@ import { listPlaygroundKeys, playgroundKeyFor, PlaygroundKeyError, resolvePlaygr
  *   GET  /api/playground/purchased/keys     - the user's purchased keys
  *   POST /api/playground/purchased/models   - { key | id }
  *   POST /api/playground/purchased/chat     - { key | id, model, messages, … }
+ *   POST /api/playground/purchased/usage    - { key | id }: tokens, $ and % of the credit used
  */
 export const purchasedPlaygroundRouter = Router();
 
@@ -52,12 +54,20 @@ purchasedPlaygroundRouter.post('/models', listLimiter, async (req, res) => {
   const a = await access(body, req.auth!.user.id);
   const t = deadline(20_000);
   try {
-    res.json({ valid: true, id: a.orderId, label: a.label, models: await a.adapter.listModels(a.apiKey, t.signal) });
+    const [models, keyUsage] = await Promise.all([a.adapter.listModels(a.apiKey, t.signal), getKeyUsage(a.orderId)]);
+    res.json({ valid: true, id: a.orderId, label: a.label, models, keyUsage });
   } catch (err) {
     res.json({ valid: false, id: a.orderId, label: a.label, error: errorBody(err) });
   } finally {
     t.clear();
   }
+});
+
+purchasedPlaygroundRouter.post('/usage', listLimiter, async (req, res) => {
+  const body = parse(refSchema, req.body);
+  const a = await access(body, req.auth!.user.id);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ id: a.orderId, keyUsage: await getKeyUsage(a.orderId) });
 });
 
 const chatSchema = z
@@ -87,7 +97,10 @@ purchasedPlaygroundRouter.post('/chat', chatLimiter, async (req, res) => {
       { model: body.model, messages: body.messages, system: body.system?.trim() || undefined, maxTokens: body.maxTokens, temperature: body.temperature },
       t.signal,
     );
-    res.json({ ok: true, id: a.orderId, requestedModel: body.model, latencyMs: Date.now() - started, ...result });
+    const latencyMs = Date.now() - started;
+    const used = result.model || body.model;
+    const keyUsage = await recordKeyUsage(a.orderId, used, result.usage);
+    res.json({ ok: true, id: a.orderId, requestedModel: body.model, latencyMs, ...result, cost: requestCost(used, result.usage), keyUsage });
   } catch (err) {
     res.json({ ok: false, id: a.orderId, requestedModel: body.model, latencyMs: Date.now() - started, error: errorBody(err) });
   } finally {

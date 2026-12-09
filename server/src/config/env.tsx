@@ -54,7 +54,7 @@ const schema = z
     // 'stripe' is accepted as 'off' so older deployments still boot after Stripe was removed.
     BILLING_MODE: z.preprocess((v) => (v === 'stripe' ? 'off' : v), z.enum(['demo', 'off']).default('demo')),
     // Inference revenue share for offer sellers (not marketplace listings —
-    // those use the fixed 32/76 credit split in lib/pricing.tsx).
+    // those use the fixed 32/45 credit split in lib/pricing.tsx).
     PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(5000).default(500),
     SIGNUP_DEMO_CREDIT_USD: z.coerce.number().min(0).max(100).default(5),
 

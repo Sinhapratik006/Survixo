@@ -21,6 +21,86 @@ const KINDS = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Dollars, with enough decimals that a fraction of a cent still shows. */
+function formatUsd(usd) {
+  const n = Number(usd) || 0;
+  if (n === 0) return '$0.00';
+  if (n < 0.01) return `$${n.toFixed(4)}`;
+  return `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatPct(pct) {
+  const n = Number(pct) || 0;
+  if (n > 0 && n < 0.01) return '<0.01%';
+  return `${n < 10 ? n.toFixed(2) : n.toFixed(1)}%`;
+}
+
+/** Tokens and estimated dollars for the chat replies in this conversation. */
+function chatTotals(messages) {
+  let input = 0;
+  let output = 0;
+  let usd = 0;
+  let unpriced = 0;
+  for (const m of messages) {
+    if (m.role !== 'assistant' || !m.usage) continue;
+    input += m.usage.inputTokens || 0;
+    output += m.usage.outputTokens || 0;
+    // Replies saved before costs were shown have no `cost` at all: count their tokens only.
+    if (!m.cost) continue;
+    if (m.cost.usd == null) unpriced++;
+    else usd += m.cost.usd;
+  }
+  return { input, output, usd, unpriced, any: input + output > 0 };
+}
+
+/** What a purchased key has used so far: dollars, percentage of its credit and tokens. */
+function KeyUsagePanel({ usage, loading, onRefresh }) {
+  if (!usage) return null;
+  const pct = Math.min(100, Math.max(0, usage.percentUsed));
+  const bar = usage.percentUsed >= 90 ? 'bg-rose-400' : usage.percentUsed >= 70 ? 'bg-amber-400' : 'bg-emerald-400';
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <span className={label}>Credit used</span>
+        <button type="button" onClick={onRefresh} className="text-ink-faint hover:text-ink" aria-label="Refresh usage" disabled={loading}>
+          <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
+        </button>
+      </div>
+      <div className="mt-2 border border-line-2 bg-[#070707] p-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="font-mono text-lg font-semibold text-ink">{formatUsd(usage.spentUsd)}</span>
+          <span className="font-mono text-xs text-ink-muted">of {formatUsd(usage.creditUsd)}</span>
+        </div>
+        <div className="mt-2 h-1.5 w-full bg-line-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Credit used">
+          <div className={cn('h-full transition-all', bar)} style={{ width: `${usage.percentUsed > 0 ? Math.max(pct, 1) : 0}%` }} />
+        </div>
+        <div className="mt-2 flex justify-between font-mono text-[11px] text-ink-muted">
+          <span>{formatPct(usage.percentUsed)} used</span>
+          <span>{formatUsd(usage.remainingUsd)} left</span>
+        </div>
+        <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-line pt-2.5 font-mono text-[10.5px]">
+          <div>
+            <dt className="uppercase text-ink-faint">Input</dt>
+            <dd className="mt-0.5 text-ink-2">{formatTokens(usage.inputTokens)}</dd>
+          </div>
+          <div>
+            <dt className="uppercase text-ink-faint">Output</dt>
+            <dd className="mt-0.5 text-ink-2">{formatTokens(usage.outputTokens)}</dd>
+          </div>
+          <div>
+            <dt className="uppercase text-ink-faint">Requests</dt>
+            <dd className="mt-0.5 text-ink-2">{usage.requests.toLocaleString()}</dd>
+          </div>
+        </dl>
+      </div>
+      <p className="mt-1.5 font-mono text-[10.5px] leading-snug text-ink-faint">
+        Estimated from the provider&rsquo;s list prices for chat in this Playground. Images and videos are not counted.
+        {usage.unpricedRequests > 0 && ` ${usage.unpricedRequests} request${usage.unpricedRequests === 1 ? '' : 's'} used a model with no known price and count tokens only.`}
+      </p>
+    </div>
+  );
+}
+
 const label = 'block font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted';
 const field = 'block w-full min-w-0 border px-3 text-sm text-ink placeholder:text-ink-faint bg-[#070707] border-line-2 hover:border-ink-faint focus:outline-none focus:border-ink-2 transition-colors';
 
@@ -40,6 +120,7 @@ function Meta({ m }) {
     m.model && ['Model', m.model],
     m.latencyMs != null && ['Time', m.latencyMs >= 1000 ? `${(m.latencyMs / 1000).toFixed(2)}s` : `${m.latencyMs}ms`],
     m.usage && ['Tokens', `${formatTokens(m.usage.inputTokens)} in · ${formatTokens(m.usage.outputTokens)} out`],
+    m.usage && m.cost && ['Cost', m.cost.usd == null ? 'price unknown' : `~${formatUsd(m.cost.usd)}`],
     m.usage?.reasoningTokens && ['Reasoning', formatTokens(m.usage.reasoningTokens)],
     m.finishReason && ['Stop', m.finishReason],
   ].filter(Boolean);
@@ -85,6 +166,8 @@ export default function PlaygroundPage() {
   const [aspect, setAspect] = useState('square');
   const [seconds, setSeconds] = useState(4);
   const [preview, setPreview] = useState(null); // HTML document shown in the preview frame
+  const [keyUsage, setKeyUsage] = useState({}); // purchased providerId -> usage totals
+  const [loadingUsage, setLoadingUsage] = useState(false);
   const chatRef = useRef(null);
   const alive = useRef(true);
   useEffect(() => () => {
@@ -121,6 +204,7 @@ export default function PlaygroundPage() {
   const mediaModel = kind === 'chat' ? '' : (mediaPick[`${providerId}:${kind}`] ?? kindModels[0]?.id ?? '');
   const activeModel = kind === 'chat' ? model : mediaModel;
   const apiBase = isPurchased ? '/api/playground/purchased' : '/api/playground/byok';
+  const totals = useMemo(() => chatTotals(messages), [messages]);
   const keyRef = () => (isPurchased ? { id: providerId.slice(PURCHASED.length) } : { provider: providerId });
 
   const loadProviders = async () => {
@@ -148,6 +232,7 @@ export default function PlaygroundPage() {
         : await api.get(`/api/playground/byok/${id}/models`, { timeoutMs: 30000 });
       if (res.data.valid) {
         applyModels(id, res.data.models);
+        if (res.data.keyUsage) setKeyUsage((s) => ({ ...s, [id]: res.data.keyUsage }));
         setKeyStatus((s) => ({ ...s, [id]: { status: 'valid' } }));
       } else {
         setKeyStatus((s) => ({ ...s, [id]: { status: 'invalid', error: res.data.error?.message } }));
@@ -201,6 +286,7 @@ export default function PlaygroundPage() {
       const id = res.data.id;
       setPurchased((list) => (list.some((x) => x.id === id) ? list : [{ id, label: res.data.label, hint: `${key.slice(0, 13)}…${key.slice(-4)}` }, ...list]));
       if (res.data.valid) applyModels(PURCHASED + id, res.data.models);
+      if (res.data.keyUsage) setKeyUsage((s) => ({ ...s, [PURCHASED + id]: res.data.keyUsage }));
       setKeyStatus((st) => ({ ...st, [PURCHASED + id]: res.data.valid ? { status: 'valid' } : { status: 'invalid', error: res.data.error?.message } }));
       setMode('purchased');
       setProviderId(PURCHASED + id);
@@ -248,6 +334,25 @@ export default function PlaygroundPage() {
     const box = chatRef.current;
     if (box) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
   }, [messages, sending]);
+
+  /** Refresh a purchased key's usage totals. */
+  const loadUsage = async (id) => {
+    if (!id.startsWith(PURCHASED)) return;
+    setLoadingUsage(true);
+    try {
+      const res = await api.post('/api/playground/purchased/usage', { id: id.slice(PURCHASED.length) });
+      setKeyUsage((s) => ({ ...s, [id]: res.data.keyUsage }));
+    } catch {
+      /* keep the last known totals */
+    } finally {
+      setLoadingUsage(false);
+    }
+  };
+
+  // Show the latest totals whenever a purchased key whose models are already loaded is opened again.
+  useEffect(() => {
+    if (isPurchased && models[providerId]) void loadUsage(providerId);
+  }, [providerId]);
 
   const connect = async (e) => {
     e.preventDefault();
@@ -307,7 +412,8 @@ export default function PlaygroundPage() {
       );
       const d = res.data;
       const base = { providerLabel: provider?.label, model: d.model || d.requestedModel, latencyMs: d.latencyMs };
-      if (d.ok) setMessages((m) => [...m, { id: newId(), role: 'assistant', content: d.content || '(empty response)', reasoning: d.reasoning, usage: d.usage, finishReason: d.finishReason, ...base }]);
+      if (d.keyUsage) setKeyUsage((s) => ({ ...s, [providerId]: d.keyUsage }));
+      if (d.ok) setMessages((m) => [...m, { id: newId(), role: 'assistant', content: d.content || '(empty response)', reasoning: d.reasoning, usage: d.usage, cost: d.cost, finishReason: d.finishReason, ...base }]);
       else {
         setMessages((m) => [...m, { id: newId(), role: 'assistant', error: d.error, content: d.error?.message, ...base }]);
         if (d.error?.code === 'invalid_key') setKeyStatus((s) => ({ ...s, [providerId]: { status: 'invalid', error: d.error.message } }));
@@ -680,6 +786,10 @@ export default function PlaygroundPage() {
             </div>
             )}
 
+            {provider?.purchased && connected && (
+              <KeyUsagePanel usage={keyUsage[providerId]} loading={loadingUsage} onRefresh={() => loadUsage(providerId)} />
+            )}
+
             {connected && kind !== 'chat' && (
               <div>
                 <div className="flex items-center justify-between">
@@ -923,6 +1033,22 @@ export default function PlaygroundPage() {
 
             </div>
 
+            {totals.any && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-2 px-4 py-1.5 font-mono text-[10.5px] text-ink-faint">
+                <span className="uppercase">This chat</span>
+                <span>
+                  Tokens: <span className="text-ink-muted">{formatTokens(totals.input)} in · {formatTokens(totals.output)} out · {formatTokens(totals.input + totals.output)} total</span>
+                </span>
+                <span>
+                  Cost: <span className="text-ink-muted">~{formatUsd(totals.usd)}{totals.unpriced ? ` (+${totals.unpriced} unpriced)` : ''}</span>
+                </span>
+                {isPurchased && keyUsage[providerId]?.creditUsd > 0 && (
+                  <span>
+                    Of credit: <span className="text-ink-muted">{formatPct((totals.usd / keyUsage[providerId].creditUsd) * 100)}</span>
+                  </span>
+                )}
+              </div>
+            )}
             <form onSubmit={send} className="border-t border-line-2 p-3 flex gap-2 items-end">
               <textarea
                 value={draft}

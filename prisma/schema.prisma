@@ -734,9 +734,10 @@ model Order {
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
 
-  buyerOrg Organization       @relation(fields: [buyerOrgId], references: [id], onDelete: Cascade)
-  listing  MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
-  purchase Purchase?
+  buyerOrg        Organization       @relation(fields: [buyerOrgId], references: [id], onDelete: Cascade)
+  listing         MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  purchase        Purchase?
+  playgroundUsage PlaygroundUsage?
 
   @@index([buyerOrgId])
   @@index([listingId])
@@ -1028,4 +1029,19 @@ model PoolKey {
   listing MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
 
   @@index([listingId, status])
+}
+
+/// Running total of what a purchased key has used in the AI Playground (one row per order).
+/// Cost is an estimate from public list prices; the provider's own bill is the authority.
+model PlaygroundUsage {
+  orderId          String   @id
+  requests         Int      @default(0)
+  /// Requests whose model had no known price, so they add tokens but no cost.
+  unpricedRequests Int      @default(0)
+  inputTokens      BigInt   @default(0)
+  outputTokens     BigInt   @default(0)
+  costMicros       BigInt   @default(0)
+  updatedAt        DateTime @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 }

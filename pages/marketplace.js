@@ -19,7 +19,7 @@ const MARKETPLACE_ABOUT = {
     },
     {
       "q": "Who can sell keys?",
-      "a": "Anyone with an ApiTradeX account can create a listing from the seller dashboard. A key is listed at 76% of its face value and the seller earns 32%, paid out in a weekly batch."
+      "a": "Anyone with an ApiTradeX account can create a listing from the seller dashboard. A key is listed at 45% of its face value and the seller earns 32%, paid out in a weekly batch."
     },
     {
       "q": "How are purchases protected?",

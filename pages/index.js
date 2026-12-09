@@ -68,7 +68,7 @@ const faqs = [
   },
   {
     q: 'How do I sell a key?',
-    a: 'Create a listing from the seller dashboard with your key and its face value. Every key is checked live before it is listed. It is listed at 76% of face value and you earn 32%. Payouts go out in a weekly batch every Friday once your balance reaches $25.',
+    a: 'Create a listing from the seller dashboard with your key and its face value. Every key is checked live before it is listed. It is listed at 45% of face value and you earn 32%. Payouts go out in a weekly batch every Friday once your balance reaches $25.',
   },
   {
     q: 'Who are the sellers?',
@@ -124,8 +124,8 @@ function WayVisual({ kind }) {
   }
   if (kind === 'market') {
     const rows = [
-      ['OpenAI · $100', '$76.00', 'live'],
-      ['Anthropic · $50', '$38.00', 'live'],
+      ['OpenAI · $100', '$45.00', 'live'],
+      ['Anthropic · $50', '$22.50', 'live'],
       ['Gemini · $20', '$15.20', 'sold'],
     ];
     return (

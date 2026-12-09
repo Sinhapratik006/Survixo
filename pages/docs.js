@@ -58,7 +58,7 @@ const DOCS_ABOUT = {
     { q: 'How do I control spend?', a: 'Every API key can have a hard spend cap and alerts. Usage is debited per token from a prepaid balance, and the Usage page shows tokens, latency and cost per request.' },
     {
       q: 'How much does ApiTradeX cost?',
-      a: 'There is no subscription. For inference you pay per token, at the price each seller sets per million input and output tokens; the Models page shows the cheapest live price for each model and its discount against the provider’s list price. API keys on the marketplace are priced at 76% of the face value of their credit and are paid in USDT on Solana.',
+      a: 'There is no subscription. For inference you pay per token, at the price each seller sets per million input and output tokens; the Models page shows the cheapest live price for each model and its discount against the provider’s list price. API keys on the marketplace are priced at 45% of the face value of their credit and are paid in USDT on Solana.',
     },
     {
       q: 'How is ApiTradeX different from other API key marketplaces?',

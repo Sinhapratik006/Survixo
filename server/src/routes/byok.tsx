@@ -7,6 +7,7 @@ import { deadline } from '../security/ssrf.js';
 import { BYOK_PROVIDERS, ByokError, getByokProvider } from '../services/byok/providers.js';
 import { deleteByokKey, getByokKeyInfo, loadByokKey, saveByokKey } from '../services/byok/keys.js';
 import { mountMediaRoutes } from './playgroundMedia.js';
+import { requestCost } from '../services/playgroundUsage.js';
 
 /**
  * Bring-your-own-key playground: users connect their own provider API key and
@@ -118,7 +119,7 @@ byokRouter.post('/chat', chatLimiter, async (req, res) => {
   const started = Date.now();
   try {
     const result = await p.chat(apiKey, { model: body.model, messages: body.messages, system: body.system?.trim() || undefined, maxTokens: body.maxTokens, temperature: body.temperature }, t.signal);
-    res.json({ ok: true, provider: p.id, requestedModel: body.model, latencyMs: Date.now() - started, ...result });
+    res.json({ ok: true, provider: p.id, requestedModel: body.model, latencyMs: Date.now() - started, ...result, cost: requestCost(result.model || body.model, result.usage) });
   } catch (err) {
     res.json({ ok: false, provider: p.id, requestedModel: body.model, latencyMs: Date.now() - started, error: errorBody(err) });
   } finally {
