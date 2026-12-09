@@ -81,9 +81,22 @@ adminRouter.post('/marketplace/payout-accounts/:id/verify', requireAdmin, async 
 /**
  * Organizations, for granting the verified-provider badge (which unlocks
  * key-pool listings). Searches by organization name/slug or an owner's email.
+ * Without a search: verified providers, plus `pending`, the organizations
+ * that asked for access (from the seller dashboard) and are not verified yet.
  */
 adminRouter.get('/providers', requireAdmin, async (req, res) => {
   const q = parse(z.object({ q: z.string().trim().max(100).optional() }), req.query).q;
+
+  // Latest access request per organization.
+  const requests = await prisma.auditLog.findMany({
+    where: { action: 'marketplace.provider.requested', orgId: { not: null } },
+    orderBy: { createdAt: 'desc' },
+    take: 500,
+    select: { orgId: true, createdAt: true, metadata: true, actor: { select: { id: true, email: true, name: true } } },
+  });
+  const requestByOrg = new Map<string, (typeof requests)[number]>();
+  for (const r of requests) if (r.orgId && !requestByOrg.has(r.orgId)) requestByOrg.set(r.orgId, r);
+
   const orgs = await prisma.organization.findMany({
     where: q
       ? {
@@ -93,7 +106,7 @@ adminRouter.get('/providers', requireAdmin, async (req, res) => {
             { members: { some: { user: { email: { contains: q, mode: 'insensitive' } } } } },
           ],
         }
-      : { verifiedProvider: true },
+      : { OR: [{ verifiedProvider: true }, { id: { in: [...requestByOrg.keys()] }, verifiedProvider: false }] },
     orderBy: [{ verifiedProvider: 'desc' }, { createdAt: 'desc' }],
     take: 50,
     select: {
@@ -116,6 +129,20 @@ adminRouter.get('/providers', requireAdmin, async (req, res) => {
       ownerName: o.members[0]?.user.name ?? null,
       listingCount: o._count.listings,
       createdAt: o.createdAt,
+      request: (() => {
+        const r = requestByOrg.get(o.id);
+        if (!r || o.verifiedProvider) return null;
+        const m = (r.metadata ?? {}) as { company?: string | null; website?: string | null; note?: string | null };
+        return {
+          requestedAt: r.createdAt,
+          userId: r.actor?.id ?? null,
+          email: r.actor?.email ?? null,
+          name: r.actor?.name ?? null,
+          company: m.company ?? null,
+          website: m.website ?? null,
+          note: m.note ?? null,
+        };
+      })(),
     })),
   });
 });

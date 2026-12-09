@@ -129,6 +129,11 @@ export interface KeyHealthResult {
   models: string[];
   sampleModels: string[];
   detail: string;
+  /**
+   * Set on failure when the key itself is bad (malformed, or every provider
+   * tried refused it with 401/403), as opposed to a timeout or outage.
+   */
+  rejected?: boolean;
 }
 
 interface ProbeOutcome {
@@ -359,7 +364,7 @@ export async function checkListingKey({
 }): Promise<KeyHealthResult> {
   const format = inspectKeyFormat(apiKey);
   if (!format.ok) {
-    return { ok: false, provider: null, baseUrl: null, modelCount: 0, models: [], sampleModels: [], detail: format.reason! };
+    return { ok: false, provider: null, baseUrl: null, modelCount: 0, models: [], sampleModels: [], detail: format.reason!, rejected: true };
   }
 
   const key = apiKey.trim();
@@ -385,7 +390,8 @@ export async function checkListingKey({
             : `This looks like a ${recognised.name} key, and ${recognised.name} rejected it (HTTP ${only.status})${only.reason ? `: "${only.reason}"` : ''}. The key is wrong, deleted or revoked, or its account or project is not active. Copy it again from your ${recognised.name} account, or create a new one.`
           : `This looks like a ${recognised.name} key, but we could not confirm it: ${only.error ?? 'no response'}. Try again in a moment.`
         : `We could not verify this key against any supported provider. ${summarizeFailures(outcomes)}. Set the API base URL your key belongs to, or check the key and try again.`;
-    return { ok: false, provider: null, baseUrl: null, modelCount: 0, models: [], sampleModels: [], detail };
+    const rejected = outcomes.every((o) => o.status === 401 || o.status === 403);
+    return { ok: false, provider: null, baseUrl: null, modelCount: 0, models: [], sampleModels: [], detail, rejected };
   }
 
   const sample = passed.models.slice(0, SAMPLE_MODELS);

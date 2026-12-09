@@ -13,6 +13,7 @@ import { usdToMicros } from '../lib/money.js';
 import { decryptSecret, encryptSecret, type EncryptedSecret } from '../security/crypto.js';
 import { logger } from '../lib/logger.js';
 import { emitEvent } from './events.js';
+import { checkListingKey } from './listingKeyHealth.js';
 
 export class CheckoutRejected extends Error {}
 
@@ -86,12 +87,63 @@ class PoolKeyUnreadable extends Error {
   }
 }
 
+/** How many pooled keys one sale may test, and for how long, before handing over the next key untested. */
+const SALE_CHECK_MAX_KEYS = 3;
+const SALE_CHECK_BUDGET_MS = 10_000;
+
+/**
+ * Before a pool sale, test the next unused keys live. A key the provider now
+ * refuses (revoked, out of credit, deleted) is taken out of the pool so no
+ * buyer receives it. A timeout or outage proves nothing, so that key stays.
+ * Returns the id of a key that passed, or null to fall back to the oldest one.
+ */
+async function pickLivePoolKey(listing: Pick<MarketplaceListing, 'id' | 'baseUrl'>): Promise<string | null> {
+  const started = Date.now();
+  const tried: string[] = [];
+  while (tried.length < SALE_CHECK_MAX_KEYS && Date.now() - started < SALE_CHECK_BUDGET_MS) {
+    const row = await prisma.poolKey.findFirst({
+      where: { listingId: listing.id, status: 'AVAILABLE', id: { notIn: tried } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, keyEncrypted: true },
+    });
+    if (!row) break;
+    tried.push(row.id);
+    let key: string;
+    try {
+      key = decryptSecret(JSON.parse(row.keyEncrypted), `pool:${listing.id}`);
+    } catch {
+      continue; // The sale itself takes unreadable keys out.
+    }
+    let health;
+    try {
+      health = await checkListingKey({ apiKey: key, baseUrl: listing.baseUrl ?? undefined });
+    } catch (err) {
+      logger.warn({ err, listingId: listing.id }, 'pool key sale-time check failed to run');
+      return row.id;
+    }
+    if (health.ok) return row.id;
+    if (!health.rejected) return row.id;
+    logger.warn({ listingId: listing.id, poolKeyId: row.id, detail: health.detail }, 'pool key refused by provider at sale time; revoked');
+    await prisma.poolKey.updateMany({ where: { id: row.id, status: 'AVAILABLE' }, data: { status: 'REVOKED' } });
+  }
+  const left = await prisma.poolKey.count({ where: { listingId: listing.id, status: 'AVAILABLE' } });
+  if (left === 0) await prisma.marketplaceListing.updateMany({ where: { id: listing.id, isPool: true }, data: { isSold: true } });
+  return null;
+}
+
 export async function deliverOrder(
   order: Pick<Order, 'id' | 'listingId' | 'amountCents' | 'sellerEarningCents'>,
   payment: { ref: string; fields: Prisma.OrderUpdateManyMutationInput },
 ): Promise<DeliverResult> {
   const listing = await prisma.marketplaceListing.findUnique({ where: { id: order.listingId } });
   if (!listing || listing.status !== 'ACTIVE' || isListingSold(listing)) return 'unavailable';
+
+  // Pool sale: test the key before it is handed over (skipped when this order was already fulfilled).
+  let preferredKeyId: string | null = null;
+  if (listing.isPool) {
+    const pending = await prisma.order.count({ where: { id: order.id, status: { in: ['PENDING', 'FAILED', 'CANCELLED'] } } });
+    if (pending) preferredKeyId = await pickLivePoolKey(listing);
+  }
 
   // Single-key listing: the seller's one key, decrypted up front.
   let apiKey: string | null = null;
@@ -114,12 +166,14 @@ export async function deliverOrder(
 
     let delivered: string;
     if (listing.isPool) {
-      // Take the oldest unused key. SKIP LOCKED lets concurrent sales each take
-      // a different key instead of waiting on (or sharing) the same one.
+      // Take the key that just passed the live check, or else the oldest
+      // unused one. SKIP LOCKED lets concurrent sales each take a different
+      // key instead of waiting on (or sharing) the same one.
+      const preferred = preferredKeyId ?? '';
       const [row] = await tx.$queryRaw<Array<{ id: string; keyEncrypted: string }>>`
         SELECT id, "keyEncrypted" FROM "PoolKey"
         WHERE "listingId" = ${listing.id} AND status = 'AVAILABLE'
-        ORDER BY "createdAt" ASC, id ASC
+        ORDER BY (id = ${preferred}) DESC, "createdAt" ASC, id ASC
         LIMIT 1
         FOR UPDATE SKIP LOCKED`;
       if (!row) throw new ListingAlreadySold();

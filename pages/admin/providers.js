@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
-import { BadgeCheck, Loader2, Search } from 'lucide-react';
+import { BadgeCheck, Clock, Loader2, Mail, MessageSquare, Search } from 'lucide-react';
 import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import Button from '../../components/Button';
@@ -54,7 +54,7 @@ export default function AdminProvidersPage() {
     setBusy(org.id);
     try {
       await api.post(`/api/admin/orgs/${org.id}/verified-provider`, { verified });
-      setRows((list) => list.map((o) => (o.id === org.id ? { ...o, verifiedProvider: verified } : o)));
+      setRows((list) => list.map((o) => (o.id === org.id ? { ...o, verifiedProvider: verified, request: verified ? null : o.request } : o)));
     } catch (err) {
       setError(err.message || 'Could not update');
     } finally {
@@ -87,7 +87,7 @@ export default function AdminProvidersPage() {
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Organization name, slug or owner email (empty = verified only)"
+              placeholder="Organization name, slug or owner email (empty = requests + verified)"
               className="w-full rounded-xl border border-slate-200 dark:border-navy-600 bg-white dark:bg-navy-900/40 py-2 pl-9 pr-3 text-sm text-slate-900 dark:text-white"
             />
           </div>
@@ -95,10 +95,16 @@ export default function AdminProvidersPage() {
         </form>
         {error && <p className="mt-3 text-sm text-rose-600">{error}</p>}
 
+        {!q.trim() && rows.some((o) => o.request) && (
+          <h2 className="mt-6 text-sm font-semibold uppercase tracking-tighter text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+            <Clock className="h-4 w-4" /> Waiting for verification: {rows.filter((o) => o.request).length}
+          </h2>
+        )}
+
         <div className="mt-5 divide-y divide-slate-200 dark:divide-navy-700 rounded-xl border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-800/50">
           {!rows.length && !loading && <p className="p-4 text-sm text-slate-500">No organizations found.</p>}
-          {rows.map((o) => (
-            <div key={o.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+          {[...rows].sort((a, b) => (b.request ? 1 : 0) - (a.request ? 1 : 0)).map((o) => (
+            <div key={o.id} className={`flex flex-wrap items-center justify-between gap-3 p-4 ${o.request ? 'bg-amber-50/60 dark:bg-amber-900/10' : ''}`}>
               <div className="min-w-0">
                 <p className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5">
                   {o.name}
@@ -108,6 +114,30 @@ export default function AdminProvidersPage() {
                   {o.ownerName ? `${o.ownerName} · ` : ''}
                   {o.ownerEmail || 'no owner'} · {o.listingCount} listing{o.listingCount === 1 ? '' : 's'} · {o.slug}
                 </p>
+                {o.request && (
+                  <div className="mt-2 rounded-lg border border-amber-200 dark:border-amber-900/30 bg-white/70 dark:bg-navy-900/40 p-2.5 text-xs text-slate-700 dark:text-slate-300 space-y-0.5">
+                    <p className="font-medium text-amber-700 dark:text-amber-400">
+                      Requested key pool access · {new Date(o.request.requestedAt).toLocaleString()}
+                    </p>
+                    <p>By {o.request.name ? `${o.request.name} · ` : ''}{o.request.email}</p>
+                    {o.request.company && <p>Company: {o.request.company}</p>}
+                    {o.request.website && <p>Website: {o.request.website}</p>}
+                    {o.request.note && <p className="whitespace-pre-wrap">Note: {o.request.note}</p>}
+                    <p className="flex flex-wrap gap-3 pt-1">
+                      <a href="/admin/messages" className="inline-flex items-center gap-1 text-brand-600 hover:underline">
+                        <MessageSquare className="h-3.5 w-3.5" /> Reply in Messages
+                      </a>
+                      {o.request.email && (
+                        <a
+                          href={`mailto:${o.request.email}?subject=${encodeURIComponent('Your key pool access request')}`}
+                          className="inline-flex items-center gap-1 text-brand-600 hover:underline"
+                        >
+                          <Mail className="h-3.5 w-3.5" /> Email {o.request.email}
+                        </a>
+                      )}
+                    </p>
+                  </div>
+                )}
               </div>
               <Button size="sm" variant={o.verifiedProvider ? 'outline' : 'primary'} disabled={busy === o.id} onClick={() => toggle(o)}>
                 {busy === o.id ? 'Saving…' : o.verifiedProvider ? 'Remove badge' : 'Verify provider'}
