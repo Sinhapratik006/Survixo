@@ -5,8 +5,9 @@ import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import Button from '../../components/Button';
 import Input from '../../components/Input';
-import { KeyFileButton, splitKeys } from '../../components/KeyPoolInventory';
+import { CheckingKeys, InvalidKeyList, KeyFileButton, POOL_BATCH_MAX, parseKeys, poolUploadSummary } from '../../components/KeyPoolInventory';
 import { api } from '../../lib/api.js';
+import KeyPoolAccess from '../../components/KeyPoolAccess';
 import { CREDIT_SELL_PCT, buyerPrice, sellerPayout } from '../../lib/pricing.js';
 
 const labelCls = 'block text-sm font-medium text-slate-600 dark:text-slate-300 uppercase tracking-tighter mb-2';
@@ -26,6 +27,8 @@ export default function SellerPoolPage() {
   const [deliverRawKey, setDeliverRawKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [invalid, setInvalid] = useState([]);
+  const [createdPath, setCreatedPath] = useState('');
 
   useEffect(() => {
     if (!router.isReady) return;
@@ -45,13 +48,14 @@ export default function SellerPoolPage() {
     })();
   }, [router.isReady]);
 
-  const keys = splitKeys(text);
+  const { keys, note } = parseKeys(text);
   const credit = Number(creditValue) || 0;
 
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
     setError('');
+    setInvalid([]);
     try {
       const res = await api.post(
         '/api/marketplace/pool-listings',
@@ -65,9 +69,21 @@ export default function SellerPoolPage() {
         },
         { timeoutMs: 90000 },
       );
-      router.push(`/seller/listing/${res.data.listing.id}`);
+      const { invalid: bad = [], unchecked = 0 } = res.data;
+      const go = `/seller/listing/${res.data.listing.id}`;
+      if (bad.length || unchecked) {
+        // Some keys were left out: show which before moving on.
+        setInvalid(bad);
+        setError(`Pool created. ${poolUploadSummary(res.data)}`);
+        setText('');
+        setBusy(false);
+        setCreatedPath(go);
+        return;
+      }
+      router.push(go);
     } catch (err) {
       setError(err.message || 'Could not create the key pool.');
+      setInvalid(err.details?.invalid || []);
       setBusy(false);
     }
   };
@@ -86,10 +102,10 @@ export default function SellerPoolPage() {
               <h1 className="text-xl font-bold text-slate-900 dark:text-white mb-2 flex items-center gap-2">
                 <BadgeCheck className="h-5 w-5 text-brand-600" /> Key pools are for verified providers
               </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-300">
-                AI companies can sell their own API keys here, with a different key for every buyer. To get your company verified, email{' '}
-                <a className="text-brand-600 hover:underline" href="mailto:founders@apitradex.com">founders@apitradex.com</a> from your company address.
+              <p className="text-sm text-slate-600 dark:text-slate-300 mb-4">
+                AI companies can sell their own API keys here, with a different key for every buyer. Request access below and an admin will contact you to verify your company.
               </p>
+              <KeyPoolAccess compact />
               <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
                 Selling a single key of your own? <a className="text-brand-600 hover:underline" href="/seller/create">Create a normal listing</a>.
               </p>
@@ -105,7 +121,15 @@ export default function SellerPoolPage() {
                 Upload many keys with the same credit. Each sale hands the next unused key to one buyer, so every buyer gets a different key. Your listing shows a Verified provider badge.
               </p>
 
-              {error && <div className="mb-4 p-3 rounded-xl border border-rose-200 dark:border-rose-900/30 bg-rose-50 dark:bg-rose-900/10 text-sm text-rose-700 dark:text-rose-400">{error}</div>}
+              {error && (
+                <div className={`mb-4 p-3 rounded-xl border text-sm ${createdPath ? 'border-emerald-200 dark:border-emerald-900/30 bg-emerald-50 dark:bg-emerald-900/10 text-emerald-700 dark:text-emerald-400' : 'border-rose-200 dark:border-rose-900/30 bg-rose-50 dark:bg-rose-900/10 text-rose-700 dark:text-rose-400'}`}>
+                  {error}
+                  {createdPath && (
+                    <a href={createdPath} className="ml-2 font-medium underline">Open the pool →</a>
+                  )}
+                </div>
+              )}
+              <InvalidKeyList invalid={invalid} />
 
               <form onSubmit={submit} className="space-y-6">
                 <div>
@@ -124,7 +148,7 @@ export default function SellerPoolPage() {
                     className="block w-full rounded-xl border px-3 py-2 text-xs font-mono text-slate-900 dark:text-white bg-white dark:bg-navy-900/40 border-slate-200 dark:border-navy-600 focus:outline-none focus:ring-2 focus:ring-brand-500/60"
                   />
                   <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                    {keys.length ? `${keys.length} key${keys.length === 1 ? '' : 's'}. ` : ''}Up to 1,000 per upload; add more later. Every key should carry the same credit. We check up to three of them live with the provider, so keys for one provider only.
+                    {keys.length ? `${keys.length} key${keys.length === 1 ? '' : 's'}${keys.length > POOL_BATCH_MAX ? ` (too many: max ${POOL_BATCH_MAX})` : ''}. ` : ''}{note ? `${note} ` : ''}Up to {POOL_BATCH_MAX} per upload; add more later. Every key should carry the same credit and belong to one provider. Each key is checked live with the provider; keys that fail are left out and listed.
                   </p>
                   <div className="mt-3 flex gap-2 rounded-lg border border-brand-200 dark:border-brand-500/30 bg-brand-50 dark:bg-brand-500/10 p-3">
                     <ShieldCheck className="w-4 h-4 shrink-0 text-brand-600 dark:text-brand-400 mt-0.5" />
@@ -181,10 +205,14 @@ export default function SellerPoolPage() {
                   </span>
                 </label>
 
+                {busy && <CheckingKeys count={keys.length} />}
+
                 <div className="flex justify-end gap-3">
                   <Button type="button" variant="outline" onClick={() => router.push('/seller/dashboard')}>Cancel</Button>
-                  <Button type="submit" disabled={busy || !keys.length || keys.length > 1000 || credit <= 0}>
-                    {busy ? 'Checking keys…' : `List ${keys.length || ''} key${keys.length === 1 ? '' : 's'}`}
+                  <Button type="submit" disabled={busy || !!createdPath || !keys.length || keys.length > POOL_BATCH_MAX || credit <= 0}>
+                    {busy ? (
+                      <span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Checking {keys.length} key{keys.length === 1 ? '' : 's'}…</span>
+                    ) : `List ${keys.length || ''} key${keys.length === 1 ? '' : 's'}`}
                   </Button>
                 </div>
               </form>

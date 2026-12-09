@@ -59,6 +59,7 @@ import {
 import { decryptSecret, encryptSecret, hmacHex } from '../security/crypto.js';
 import { logger } from '../lib/logger.js';
 import { audit } from '../services/audit.js';
+import { messageAllAdmins } from '../services/adminNotify.js';
 import { emitEvent } from '../services/events.js';
 import { clientIp } from '../services/sessions.js';
 import { buyerPriceCents, creditValueCentsFromPrice } from '../lib/pricing.js';
@@ -951,7 +952,8 @@ marketplaceRouter.get(
 // can list a pool of its own keys. Each sale takes the next unused key, so
 // every buyer gets a different key. Delivery happens in deliverOrder.
 
-const POOL_BATCH_MAX = 1000;
+// Every key is checked live, so a batch is kept small enough to finish in about a minute.
+const POOL_BATCH_MAX = 200;
 const poolKeysField = z
   .array(z.string().trim().min(8, 'A key is too short').max(500, 'A key is too long'))
   .min(1, 'Add at least one key')
@@ -966,11 +968,18 @@ async function requireVerifiedProvider(req: Request) {
 
 const poolKeyHash = (key: string) => hmacHex(env.API_KEY_PEPPER, `poolkey:${key}`);
 
+/** Keys checked live at the same time, and how long one upload may spend checking. */
+const POOL_CHECK_CONCURRENCY = 10;
+const POOL_CHECK_BUDGET_MS = 60_000;
+
+type InvalidPoolKey = { hint: string; reason: string };
+
 /**
  * Clean a batch of keys: drop duplicates (in the batch and already stored),
- * then check a sample live with the provider. Checking every key live would
- * take minutes for a big batch, so up to three (first, middle, last) are
- * checked, and they must all reach the same provider.
+ * then check every remaining key live with the provider. Keys that fail are
+ * left out and reported back; the rest must all reach one provider. The
+ * first key that passes fixes the provider (unless the pool already has
+ * one), so later keys need only one probe each.
  */
 async function preparePoolKeys(raw: string[], opts: { baseUrl?: string; models: string[]; expectBaseUrl?: string | null }) {
   const unique = [...new Set(raw.map((k) => k.trim()))];
@@ -980,24 +989,53 @@ async function preparePoolKeys(raw: string[], opts: { baseUrl?: string; models: 
   const hashed = unique.map((key) => ({ key, hash: poolKeyHash(key) }));
   const existing = await prisma.poolKey.findMany({ where: { keyHash: { in: hashed.map((h) => h.hash) } }, select: { keyHash: true } });
   const taken = new Set(existing.map((e) => e.keyHash));
-  const fresh = hashed.filter((h) => !taken.has(h.hash));
-  const duplicates = raw.length - fresh.length;
-  if (!fresh.length) return { fresh, duplicates, health: null };
+  const candidates = hashed.filter((h) => !taken.has(h.hash));
+  const duplicates = raw.length - candidates.length;
+  const invalid: InvalidPoolKey[] = [];
+  let unchecked = 0;
+  if (!candidates.length) return { fresh: candidates, duplicates, invalid, unchecked, health: null };
 
-  const sample = [...new Set([0, Math.floor(fresh.length / 2), fresh.length - 1])].map((i) => fresh[i]!.key);
-  const results = await Promise.all(sample.map((apiKey) => checkListingKey({ apiKey, baseUrl: opts.baseUrl, models: opts.models })));
-  const failed = results.findIndex((r) => !r.ok);
-  if (failed >= 0) {
-    throw badRequest(`Key …${sample[failed]!.slice(-4)} did not pass the live check: ${results[failed]!.detail}`, undefined, 'invalid_api_key');
+  let health: Awaited<ReturnType<typeof checkListingKey>> | null = null;
+  let providerBase: string | undefined = opts.baseUrl ?? opts.expectBaseUrl ?? undefined;
+  const fresh: typeof candidates = [];
+  const started = Date.now();
+
+  for (let i = 0; i < candidates.length; i += POOL_CHECK_CONCURRENCY) {
+    if (Date.now() - started > POOL_CHECK_BUDGET_MS) {
+      unchecked = candidates.length - i;
+      break;
+    }
+    const chunk = candidates.slice(i, i + POOL_CHECK_CONCURRENCY);
+    const base = providerBase;
+    const results = await Promise.all(chunk.map((c) => checkListingKey({ apiKey: c.key, baseUrl: base, models: opts.models })));
+    chunk.forEach((c, j) => {
+      const r = results[j]!;
+      if (!r.ok) {
+        invalid.push({ hint: c.key.slice(-4), reason: r.detail });
+        return;
+      }
+      if (!providerBase) providerBase = r.baseUrl ?? undefined;
+      if (r.baseUrl !== providerBase) {
+        invalid.push({ hint: c.key.slice(-4), reason: 'This key is for a different provider than the other keys in this pool.' });
+        return;
+      }
+      health ??= r;
+      fresh.push(c);
+    });
   }
-  const health = results[0]!;
-  if (results.some((r) => r.baseUrl !== health.baseUrl)) {
-    throw badRequest('These keys belong to different providers. Put keys for one provider in each pool.', undefined, 'mixed_providers');
+
+  if (!fresh.length) {
+    const first = invalid[0];
+    const why = first ? ` Key …${first.hint}: ${first.reason}` : '';
+    throw badRequest(
+      unchecked
+        ? `None of the checked keys passed, and ${unchecked} could not be checked in time.${why}`
+        : `None of these ${candidates.length} key${candidates.length === 1 ? '' : 's'} passed the live check.${why}`,
+      { invalid: invalid.slice(0, 100) },
+      'invalid_api_key',
+    );
   }
-  if (opts.expectBaseUrl !== undefined && opts.expectBaseUrl !== null && health.baseUrl !== opts.expectBaseUrl) {
-    throw badRequest('These keys are for a different provider than this pool.', undefined, 'mixed_providers');
-  }
-  return { fresh, duplicates, health };
+  return { fresh, duplicates, invalid, unchecked, health: health as Awaited<ReturnType<typeof checkListingKey>> | null };
 }
 
 function poolKeyRows(listingId: string, fresh: Array<{ key: string; hash: string }>) {
@@ -1009,10 +1047,81 @@ function poolKeyRows(listingId: string, fresh: Array<{ key: string; hash: string
   }));
 }
 
+const PROVIDER_REQUESTED = 'marketplace.provider.requested';
+
+/** When this organization last asked to be verified, if it is still waiting. */
+async function lastProviderRequest(orgId: string): Promise<Date | null> {
+  const row = await prisma.auditLog.findFirst({
+    where: { orgId, action: PROVIDER_REQUESTED },
+    orderBy: { createdAt: 'desc' },
+    select: { createdAt: true },
+  });
+  return row?.createdAt ?? null;
+}
+
 marketplaceRouter.get('/provider-status', async (req, res) => {
   const org = await prisma.organization.findUnique({ where: { id: req.org!.id }, select: { verifiedProvider: true } });
-  res.json({ verifiedProvider: Boolean(org?.verifiedProvider), poolBatchMax: POOL_BATCH_MAX });
+  const verifiedProvider = Boolean(org?.verifiedProvider);
+  const requestedAt = verifiedProvider ? null : await lastProviderRequest(req.org!.id);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ verifiedProvider, requestedAt, poolBatchMax: POOL_BATCH_MAX });
 });
+
+/**
+ * Ask to unlock key pools. Every platform admin gets a message in
+ * /admin/messages with who is asking; an admin then talks to them there (or
+ * by email), checks they own the keys, and grants the badge by hand in
+ * /admin/providers. One request per organization per day.
+ */
+marketplaceRouter.post(
+  '/provider-request',
+  requirePermission('seller:manage'),
+  rateLimit({ name: 'provider-request', windowSeconds: 3600, max: 5, key: userKey }),
+  async (req, res) => {
+    const body = parse(
+      z.object({
+        company: z.string().trim().max(200).optional(),
+        website: z.string().trim().max(300).optional(),
+        note: z.string().trim().max(1000).optional(),
+      }),
+      req.body ?? {},
+    );
+    const orgId = req.org!.id;
+    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, slug: true, verifiedProvider: true } });
+    if (!org) throw notFound('Organization not found');
+    if (org.verifiedProvider) throw badRequest('Your organization is already a verified provider.', undefined, 'already_verified');
+
+    const last = await lastProviderRequest(orgId);
+    if (last && Date.now() - last.getTime() < 24 * 3600_000) {
+      res.json({ requestedAt: last, alreadyRequested: true });
+      return;
+    }
+
+    const user = req.auth!.user;
+    const lines = [
+      `🔒 Key pool access request`,
+      `From: ${user.name ? `${user.name} <${user.email}>` : user.email}`,
+      `Organization: ${org.name} (${org.slug})`,
+      body.company ? `Company: ${body.company}` : null,
+      body.website ? `Website: ${body.website}` : null,
+      body.note ? `Note: ${body.note}` : null,
+      ``,
+      `Reply here or email them to verify they own the keys, then grant the badge in /admin/providers.`,
+    ].filter((l) => l !== null);
+    const notified = await messageAllAdmins(user.id, lines.join('\n'));
+
+    await audit({
+      orgId,
+      actorUserId: user.id,
+      action: PROVIDER_REQUESTED,
+      targetType: 'organization',
+      targetId: orgId,
+      ip: clientIp(req),
+      metadata: { company: body.company ?? null, website: body.website ?? null, note: body.note ?? null, adminsNotified: notified },
+    });
+    res.status(201).json({ requestedAt: new Date(), alreadyRequested: false });
+  },
+);
 
 const poolListingSchema = z.object({
   description: z.string().trim().max(1000).optional(),
@@ -1031,7 +1140,7 @@ marketplaceRouter.post(
     const body = parse(poolListingSchema, req.body);
     await requireVerifiedProvider(req);
     const orgId = req.org!.id;
-    const { fresh, duplicates, health } = await preparePoolKeys(body.keys, { baseUrl: body.baseUrl, models: body.models });
+    const { fresh, duplicates, invalid, unchecked, health } = await preparePoolKeys(body.keys, { baseUrl: body.baseUrl, models: body.models });
     if (!fresh.length || !health) throw badRequest('All of these keys are already listed.', undefined, 'duplicate_keys');
 
     const amountCents = buyerPriceCents(Math.round(body.creditValueUsd * 100));
@@ -1064,12 +1173,14 @@ marketplaceRouter.post(
       targetType: 'listing',
       targetId: listing.id,
       ip: clientIp(req),
-      metadata: { title, keysAdded: added, duplicates, priceUsd: (amountCents / 100).toFixed(2), deliverRawKey: body.deliverRawKey },
+      metadata: { title, keysAdded: added, duplicates, invalid: invalid.length, unchecked, priceUsd: (amountCents / 100).toFixed(2), deliverRawKey: body.deliverRawKey },
     });
     res.status(201).json({
       listing: { id: listing.id, title: listing.title, priceUsd: (listing.priceCents / 100).toFixed(2), creditValueUsd: creditValueUsd(listing.priceCents), status: listing.status },
       added,
       duplicates,
+      invalid,
+      unchecked,
     });
   },
 );
@@ -1109,7 +1220,7 @@ marketplaceRouter.post(
     await requireVerifiedProvider(req);
     const listing = await ownedPool(req);
     if (listing.status === 'ARCHIVED') throw badRequest('This listing is archived.', undefined, 'listing_archived');
-    const { fresh, duplicates } = await preparePoolKeys(body.keys, { baseUrl: listing.baseUrl ?? undefined, models: listing.models, expectBaseUrl: listing.baseUrl });
+    const { fresh, duplicates, invalid, unchecked } = await preparePoolKeys(body.keys, { baseUrl: listing.baseUrl ?? undefined, models: listing.models, expectBaseUrl: listing.baseUrl });
     const added = fresh.length ? (await prisma.poolKey.createMany({ data: poolKeyRows(listing.id, fresh), skipDuplicates: true })).count : 0;
     // Restocked: back on sale.
     if (added > 0 && listing.isSold) await prisma.marketplaceListing.update({ where: { id: listing.id }, data: { isSold: false } });
@@ -1120,9 +1231,9 @@ marketplaceRouter.post(
       targetType: 'listing',
       targetId: listing.id,
       ip: clientIp(req),
-      metadata: { added, duplicates },
+      metadata: { added, duplicates, invalid: invalid.length, unchecked },
     });
-    res.json({ added, duplicates });
+    res.json({ added, duplicates, invalid, unchecked });
   },
 );
 
