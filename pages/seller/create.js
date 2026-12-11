@@ -221,7 +221,10 @@ export default function SellerCreatePage() {
               Create API Key Listing
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300 mb-5 sm:mb-6">
-              Your key is encrypted at rest and stays hidden until someone buys it.
+              Your key is encrypted at rest and stays hidden until someone buys it.{' '}
+              {verifiedProvider
+                ? 'As a verified provider, your buyer receives the real key.'
+                : 'Your buyer gets an encrypted ApiTradeX key that works in the AI Playground; your real key never leaves our servers.'}
             </p>
 
             {verifiedProvider && (

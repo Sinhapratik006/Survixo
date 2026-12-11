@@ -24,7 +24,6 @@ export default function SellerPoolPage() {
   const [description, setDescription] = useState('');
   const [creditValue, setCreditValue] = useState('');
   const [models, setModels] = useState('');
-  const [deliverRawKey, setDeliverRawKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [invalid, setInvalid] = useState([]);
@@ -65,7 +64,7 @@ export default function SellerPoolPage() {
           description: description.trim() || undefined,
           creditValueUsd: credit,
           models: models.split(',').map((m) => m.trim()).filter(Boolean),
-          deliverRawKey,
+          deliverRawKey: true,
         },
         { timeoutMs: 90000 },
       );
@@ -195,15 +194,9 @@ export default function SellerPoolPage() {
                   <Input placeholder="Comma-separated, e.g. eleven_multilingual_v2" value={models} onChange={(e) => setModels(e.target.value)} />
                 </div>
 
-                <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
-                  <input type="checkbox" className="mt-1" checked={deliverRawKey} onChange={(e) => setDeliverRawKey(e.target.checked)} />
-                  <span>
-                    Buyers receive the real key
-                    <span className="block text-xs text-slate-500 dark:text-slate-400">
-                      Off: buyers use the key only in the ApiTradeX AI Playground. On: they also get the key itself, to use in their own code. You can change this later.
-                    </span>
-                  </span>
-                </label>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  As a verified provider, your buyers receive the real key to use in their own code.
+                </p>
 
                 {busy && <CheckingKeys count={keys.length} />}
 

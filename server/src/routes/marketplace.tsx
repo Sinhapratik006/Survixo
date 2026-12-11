@@ -66,7 +66,7 @@ import { buyerPriceCents, creditValueCentsFromPrice } from '../lib/pricing.js';
 import { microsToUsd } from '../lib/money.js';
 import { checkListingKey } from '../services/listingKeyHealth.js';
 import { isListingSold, openOrderKey } from '../services/orderFulfilment.js';
-import { playgroundKeyFor } from '../services/playgroundAccess.js';
+import { buyerGetsRealKey, playgroundKeyFor } from '../services/playgroundAccess.js';
 
 export const marketplaceRouter = Router();
 
@@ -139,7 +139,7 @@ marketplaceRouter.get('/listings', async (req, res) => {
       select: {
         id: true, title: true, description: true, priceCents: true, currency: true,
         apiKeyPrefix: true, models: true, buyerCount: true, maxBuyers: true, isSold: true,
-        isPool: true, deliverRawKey: true, status: true, createdAt: true,
+        isPool: true, status: true, createdAt: true,
         sellerOrg: { select: sellerOrgSelect },
       },
     }),
@@ -157,6 +157,7 @@ marketplaceRouter.get('/listings', async (req, res) => {
       ...l,
       keysLeft: l.isPool ? (left.get(l.id) ?? 0) : null,
       verifiedProvider: Boolean(l.sellerOrg?.verifiedProvider),
+      deliverRawKey: buyerGetsRealKey(l.sellerOrg),
       sellerOrg: publicSellerOrg(l.sellerOrg),
       priceUsd: (l.priceCents / 100).toFixed(2),
       creditValueUsd: creditValueUsd(l.priceCents),
@@ -181,6 +182,7 @@ marketplaceRouter.get('/listings/:id', async (req, res) => {
       ...listing,
       keysLeft: left ? (left.get(listing.id) ?? 0) : null,
       verifiedProvider: Boolean(listing.sellerOrg?.verifiedProvider),
+      deliverRawKey: buyerGetsRealKey(listing.sellerOrg),
       sellerOrg: publicSellerOrg(listing.sellerOrg),
       sellerName: sellerDisplayName(listing.sellerOrg),
       priceUsd: (listing.priceCents / 100).toFixed(2),
@@ -791,7 +793,6 @@ marketplaceRouter.get('/orders/:id/api-key', async (req, res) => {
           title: true,
           apiKeyPrefix: true,
           isPool: true,
-          deliverRawKey: true,
           sellerOrg: { select: sellerOrgSelect },
         },
       },
@@ -812,9 +813,9 @@ marketplaceRouter.get('/orders/:id/api-key', async (req, res) => {
     listingTitle: order.listing.title,
     seller: sellerDisplayName(order.listing.sellerOrg),
     apiKeyPrefix: order.listing.apiKeyPrefix,
-    // Never the seller's raw key: a key that works only in the AI Playground.
-    // A verified provider's key pool may allow its real key instead.
-    ...(order.listing.isPool && order.listing.deliverRawKey
+    // A verified provider's real key; for any other seller, never the raw key,
+    // only a key that works in the AI Playground.
+    ...(buyerGetsRealKey(order.listing.sellerOrg)
       ? { apiKey: deliveredKey, playgroundKey: playgroundKeyFor(order.id), playgroundOnly: false }
       : { apiKey: playgroundKeyFor(order.id), playgroundKey: playgroundKeyFor(order.id), playgroundOnly: true }),
     deliveredAt: order.apiKeyDeliveredAt,

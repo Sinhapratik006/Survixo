@@ -5,8 +5,8 @@
  *   POST /api/purchases                 - Confirm payment for a listing { listingId }: creates a LOCKED purchase
  *   POST /api/purchases/:id/order-no    - Submit / resubmit the order number { orderNo }
  *
- * The buyer gets a Playground-only key (or, for a verified provider's key pool
- * that allows it, the real key). Confirming creates a PENDING marketplace
+ * The buyer gets a Playground-only key, or the real key when the seller is a
+ * verified provider. Confirming creates a PENDING marketplace
  * Order (paymentMethod "manual") alongside the purchase. Once verified, the
  * Order is fulfilled through the same `deliverOrder` path as card and USDC
  * payments: the seller's key is released exactly once, the seller is credited
@@ -35,7 +35,7 @@ import { audit } from '../services/audit.js';
 import { clientIp } from '../services/sessions.js';
 import { CheckoutRejected, deliverOrder, isListingSold, loadPurchasableListing, openOrderKey } from '../services/orderFulfilment.js';
 import { platformFeeCentsFromPrice, sellerEarningCentsFromPrice } from '../lib/pricing.js';
-import { playgroundKeyFor } from '../services/playgroundAccess.js';
+import { buyerGetsRealKey, playgroundKeyFor } from '../services/playgroundAccess.js';
 import { logger } from '../lib/logger.js';
 
 export const purchasesRouter = Router();
@@ -61,11 +61,11 @@ export function purchaseStatus(p: Pick<Purchase, 'paymentVerified' | 'orderNoUse
 }
 
 const withListing = {
-  listing: { select: { title: true, apiKeyPrefix: true, isSold: true, buyerCount: true, isPool: true, deliverRawKey: true } },
+  listing: { select: { title: true, apiKeyPrefix: true, isSold: true, buyerCount: true, isPool: true, sellerOrg: { select: { verifiedProvider: true } } } },
   order: { select: { status: true } },
 } as const;
 type PurchaseRow = Purchase & {
-  listing: { title: string; apiKeyPrefix: string | null; isSold: boolean; buyerCount: number; isPool: boolean; deliverRawKey: boolean } | null;
+  listing: { title: string; apiKeyPrefix: string | null; isSold: boolean; buyerCount: number; isPool: boolean; sellerOrg: { verifiedProvider: boolean } | null } | null;
   order: { status: string } | null;
 };
 
@@ -173,13 +173,13 @@ async function settle(p: PurchaseRow, buyerOrgId: string) {
 }
 
 /**
- * What the buyer gets once delivered. Normally a key that works only in the AI
- * Playground, never the seller's raw key. A verified provider's key pool may
- * allow the real key instead (it is the provider's own key to give).
+ * What the buyer gets once delivered. A verified provider's real key (it is the
+ * provider's own key to give); for every other seller, a key that works only in
+ * the AI Playground, never the seller's raw key.
  */
 function deliveredKeys(p: PurchaseRow, delivered: boolean) {
   const playgroundKey = delivered && p.orderId ? playgroundKeyFor(p.orderId) : null;
-  const raw = delivered && p.listing?.isPool && p.listing.deliverRawKey ? openKey(p.id, p.apiKey) : null;
+  const raw = delivered && buyerGetsRealKey(p.listing?.sellerOrg) ? openKey(p.id, p.apiKey) : null;
   return { apiKey: raw ?? playgroundKey, playgroundKey, playgroundOnly: !raw };
 }
 
@@ -203,7 +203,7 @@ function serialize(p: PurchaseRow) {
     orderNoSubmittedAt: p.orderNoSubmittedAt,
     verifiedAt: p.verifiedAt,
     ...deliveredKeys(p, delivered),
-    verifiedProvider: Boolean(p.listing?.isPool),
+    verifiedProvider: buyerGetsRealKey(p.listing?.sellerOrg),
     orderId: p.orderId,
   };
 }

@@ -231,16 +231,6 @@ export default function KeyPoolInventory({ listingId, onChange }) {
     }
   };
 
-  const setRaw = async (value) => {
-    setError('');
-    try {
-      await api.patch(`/api/marketplace/listings/${listingId}`, { deliverRawKey: value });
-      await load();
-    } catch (err) {
-      setError(err.message || 'Could not change this setting.');
-    }
-  };
-
   return (
     <div className="bg-white dark:bg-navy-800/50 rounded-xl p-6 shadow-sm">
       <h2 className="text-lg font-semibold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
@@ -272,15 +262,9 @@ export default function KeyPoolInventory({ listingId, onChange }) {
             ))}
           </div>
 
-          <label className="mb-4 flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
-            <input type="checkbox" className="mt-1" checked={Boolean(data.deliverRawKey)} onChange={(e) => setRaw(e.target.checked)} />
-            <span>
-              Buyers receive the real key
-              <span className="block text-xs text-slate-500 dark:text-slate-400">
-                Off: buyers can use the key only in the ApiTradeX AI Playground. On: they also get the key itself, to use in their own code.
-              </span>
-            </span>
-          </label>
+          <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
+            You're a verified provider, so buyers receive the real key to use in their own code (and in the AI Playground).
+          </p>
         </>
       )}
 

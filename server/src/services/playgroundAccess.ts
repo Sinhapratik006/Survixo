@@ -29,6 +29,15 @@ export function playgroundKeyFor(orderId: string): string {
   return `${PREFIX}${orderId}_${signature(orderId)}`;
 }
 
+/**
+ * Whether a buyer receives the seller's real key. Only a verified provider's
+ * keys are handed over; every other seller's key stays on the server and the
+ * buyer gets a playground key instead.
+ */
+export function buyerGetsRealKey(sellerOrg: { verifiedProvider?: boolean | null } | null | undefined): boolean {
+  return Boolean(sellerOrg?.verifiedProvider);
+}
+
 export function looksLikePlaygroundKey(value: string): boolean {
   return TOKEN.test(value.trim());
 }

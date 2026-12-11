@@ -184,3 +184,12 @@ summary:focus-visible {
     transform: none;
   }
 }
+
+/* Playground on phones: iOS zooms the page when a field under 16px gets focus. */
+@media (max-width: 639px) {
+  .playground input,
+  .playground select,
+  .playground textarea {
+    font-size: 16px;
+  }
+}

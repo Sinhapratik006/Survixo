@@ -107,10 +107,10 @@ export function PreviewModal({ doc, onClose }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col bg-black/80 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Website preview" onClick={onClose}>
+    <div className="fixed inset-0 z-[100] flex flex-col bg-black/80 p-0 sm:p-6" role="dialog" aria-modal="true" aria-label="Website preview" onClick={onClose}>
       <div className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col border border-line-2 bg-[#0a0a0a]" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-3 border-b border-line-2 px-3 py-2">
-          <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">Preview</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-2 px-3 py-2">
+          <span className="hidden sm:inline font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">Preview</span>
           <div className="flex border border-line-2">
             {[
               ['desktop', Monitor, 'Desktop width'],
@@ -121,23 +121,23 @@ export function PreviewModal({ doc, onClose }) {
               </button>
             ))}
           </div>
-          <div className="ml-auto flex items-center gap-4">
+          <div className="ml-auto flex items-center gap-3 sm:gap-4">
             <CopyButton text={doc} label="Copy HTML" />
             <button type="button" onClick={download} className="inline-flex items-center gap-1 font-mono text-[10.5px] uppercase tracking-[0.06em] text-ink-faint hover:text-ink">
               <Download className="h-3 w-3" /> Download
             </button>
-            <button type="button" onClick={onClose} className="text-ink-faint hover:text-ink" aria-label="Close preview">
-              <X className="h-4 w-4" />
+            <button type="button" onClick={onClose} className="-m-1.5 p-1.5 text-ink-faint hover:text-ink" aria-label="Close preview">
+              <X className="h-5 w-5 sm:h-4 sm:w-4" />
             </button>
           </div>
         </div>
-        <div className="flex flex-1 justify-center overflow-auto bg-[#1a1a1a] p-2">
+        <div className="flex min-h-0 flex-1 justify-center overflow-auto bg-[#1a1a1a] p-0 sm:p-2">
           <iframe
             title="Website preview"
             srcDoc={doc}
             sandbox="allow-scripts allow-forms allow-modals allow-popups"
             referrerPolicy="no-referrer"
-            className={cn('h-full min-h-[60vh] bg-white', width === 'mobile' ? 'w-[390px]' : 'w-full')}
+            className={cn('h-full min-h-[60vh] max-w-full bg-white', width === 'mobile' ? 'w-[390px]' : 'w-full')}
           />
         </div>
       </div>
@@ -150,7 +150,7 @@ function CodeBlock({ block, onPreview }) {
     <div className="my-2 min-w-0 max-w-full border border-line-2 bg-[#070707]">
       <div className="flex items-center justify-between gap-3 border-b border-line-2 px-3 py-1.5">
         <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-ink-faint">{block.lang || 'code'}</span>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3 sm:gap-4">
           {onPreview && (
             <button type="button" onClick={onPreview} className="inline-flex items-center gap-1 font-mono text-[10.5px] uppercase tracking-[0.06em] text-emerald-400 hover:text-emerald-300">
               <Eye className="h-3 w-3" /> Preview
@@ -159,7 +159,7 @@ function CodeBlock({ block, onPreview }) {
           <CopyButton text={block.code} />
         </div>
       </div>
-      <pre className="max-w-full overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-relaxed text-ink-2">
+      <pre className="max-w-full overflow-x-auto px-3 py-2.5 font-mono text-[12px] sm:text-[12.5px] leading-relaxed text-ink-2">
         <code>{block.code}</code>
       </pre>
     </div>

@@ -635,16 +635,16 @@ export default function PlaygroundPage() {
   return (
     <div className="min-h-screen text-ink">
       <Navbar />
-      <main className="container-page py-8">
+      <main className="playground container-page py-5 sm:py-8">
         <div className="mb-6">
-          <h1 className="text-[28px] font-bold tracking-[-0.03em]">AI API Playground</h1>
-          <p className="mt-1 text-sm text-ink-muted">Chat, make images and videos, and preview websites with a key you bought on the marketplace or your own provider key. Bought keys work only here; the seller&rsquo;s real key never reaches your browser.</p>
+          <h1 className="text-[22px] sm:text-[28px] font-bold tracking-[-0.03em]">AI API Playground</h1>
+          <p className="mt-1 text-sm text-ink-muted">Chat, make images and videos, and preview websites with a key you bought on the marketplace or your own provider key. Keys from regular sellers work only here, and their real key never reaches your browser; verified providers give you the real key.</p>
           {pageError && <p className="mt-2 font-mono text-xs text-rose-400">{pageError}</p>}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-5">
           {/* ── Setup panel ── */}
-          <aside className="border border-line-2 bg-[#0a0a0a] p-5 space-y-5 self-start">
+          <aside className="min-w-0 border border-line-2 bg-[#0a0a0a] p-4 sm:p-5 space-y-5 self-start">
             <div className="grid grid-cols-2 border border-line-2" role="tablist" aria-label="Key type">
               {[
                 ['own', 'Your own key', KeyRound],
@@ -775,7 +775,7 @@ export default function PlaygroundPage() {
               {keyStatus[providerId]?.error && <p className="mt-2 font-mono text-[11px] leading-snug text-rose-400">{keyStatus[providerId].error}</p>}
               <p className="mt-2 font-mono text-[10.5px] leading-snug text-ink-faint">
                 {provider?.purchased
-                  ? 'Bought on the marketplace. It works only here, and the seller’s real key stays on our server.'
+                  ? 'Bought on the marketplace. Used here, the seller’s key stays on our server.'
                   : 'Encrypted on our server and never sent back to your browser. Removed after 24h of inactivity.'}{' '}
                 {provider?.keysUrl && (
                   <a href={provider.keysUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-ink-muted hover:text-ink">
@@ -902,9 +902,8 @@ export default function PlaygroundPage() {
           </aside>
 
           {/* ── Chat ── */}
-          <section className="min-w-0 border border-line-2 bg-[#0a0a0a] flex flex-col h-[calc(100vh-220px)] min-h-[480px]">
-            <div className="flex items-center justify-between gap-3 border-b border-line-2 px-4 py-2.5">
-              <div className="flex min-w-0 items-center gap-3">
+          <section className="min-w-0 border border-line-2 bg-[#0a0a0a] flex flex-col h-[calc(100dvh-96px)] min-h-[420px] lg:h-[calc(100vh-220px)] lg:min-h-[480px]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-2 px-3 sm:px-4 py-2.5">
                 <div className="flex shrink-0 border border-line-2" role="tablist" aria-label="Output">
                   {KINDS.map(([id, text, Icon]) => (
                     <button
@@ -922,16 +921,15 @@ export default function PlaygroundPage() {
                     </button>
                   ))}
                 </div>
-                <span className="font-mono text-xs text-ink-muted truncate">{activeModel ? `${provider?.label} / ${activeModel}` : 'Connect a key and pick a model'}</span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <Button variant="ghost" size="sm" onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} disabled={!userId}>
-                  <History className="h-3.5 w-3.5" /> History{chats.length ? ` (${chats.length})` : ''}
-                </Button>
-                <Button variant="ghost" size="sm" onClick={newChat} disabled={!messages.length || sending}>
-                  <Plus className="h-3.5 w-3.5" /> New chat
-                </Button>
-              </div>
+                <span className="order-last w-full min-w-0 truncate font-mono text-xs text-ink-muted sm:order-none sm:w-auto sm:flex-1">{activeModel ? `${provider?.label} / ${activeModel}` : 'Connect a key and pick a model'}</span>
+                <div className="ml-auto flex shrink-0 items-center gap-1">
+                  <Button variant="ghost" size="sm" onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} disabled={!userId} aria-label="Saved chats">
+                    <History className="h-3.5 w-3.5" /> <span className="hidden sm:inline">History</span>{chats.length ? ` (${chats.length})` : ''}
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={newChat} disabled={!messages.length || sending} aria-label="New chat">
+                    <Plus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New chat</span>
+                  </Button>
+                </div>
             </div>
 
             {historyError && <p className="border-b border-line-2 px-4 py-1.5 font-mono text-[11px] text-rose-400">{historyError}</p>}
@@ -970,13 +968,13 @@ export default function PlaygroundPage() {
                 </div>
               </div>
             )}
-            <div ref={chatRef} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-4 py-4 space-y-4">
+            <div ref={chatRef} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain px-3 sm:px-4 py-4 space-y-4">
               {!messages.length && (
                 <div className="h-full flex items-center justify-center text-center text-sm text-ink-faint">
                   {!activeModel
                     ? kind === 'chat'
-                      ? 'Add an API key on the left to start chatting.'
-                      : `Pick a ${kind} model on the left. Not every key can make ${kind === 'image' ? 'images' : 'videos'}.`
+                      ? 'Add an API key in the setup panel to start chatting.'
+                      : `Pick a ${kind} model in the setup panel. Not every key can make ${kind === 'image' ? 'images' : 'videos'}.`
                     : kind === 'image'
                       ? 'Describe the image you want.'
                       : kind === 'video'
@@ -1049,30 +1047,32 @@ export default function PlaygroundPage() {
                 )}
               </div>
             )}
-            <form onSubmit={send} className="border-t border-line-2 p-3 flex gap-2 items-end">
+            <form onSubmit={send} className="border-t border-line-2 p-2 sm:p-3 flex gap-2 items-end">
               <textarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
+                  const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+                  if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     void send();
                   }
                 }}
                 rows={2}
+                enterKeyHint="enter"
                 placeholder={
                   !activeModel
                     ? 'Select a model first'
                     : kind === 'image'
-                      ? 'Describe an image… (Enter to create)'
+                      ? 'Describe an image…'
                       : kind === 'video'
-                        ? 'Describe a video… (Enter to create)'
-                        : 'Message… (Enter to send, Shift+Enter for a new line)'
+                        ? 'Describe a video…'
+                        : 'Message…'
                 }
                 disabled={!activeModel}
                 className={cn(field, 'py-2 resize-none flex-1')}
               />
-              <Button type="submit" disabled={!activeModel || !draft.trim() || sending} className="h-[58px]">
+              <Button type="submit" disabled={!activeModel || !draft.trim() || sending} className="h-[58px] shrink-0" aria-label="Send">
                 <Send className="h-4 w-4" />
               </Button>
             </form>
