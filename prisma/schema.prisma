@@ -111,6 +111,11 @@ model Organization {
   isDemo                  Boolean         @default(false)
   /// Set by the ApiTradeX team for an AI company selling its own keys: unlocks key-pool listings.
   verifiedProvider        Boolean         @default(false)
+  /// Agreed platform fee for this seller's inference sales, in basis points. Null = PLATFORM_FEE_BPS.
+  platformFeeBps          Int?
+  /// Copy of the longest-standing owner's details, for reading the table directly. See services/ownerContact.
+  ownerName               String?
+  ownerEmail              String?
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
 
@@ -207,6 +212,8 @@ model Provider {
   name          String
   website       String?
   dataPolicyUrl String?
+  /// Contact address, entered by hand. Not shown publicly.
+  email         String?
   createdAt     DateTime @default(now())
 
   models Model[]
@@ -277,6 +284,9 @@ model SellerEndpoint {
   discoveredModels String[]
   config           Json?
   lastVerifiedAt   DateTime?
+  /// Copy of the organization's ownerName / ownerEmail.
+  ownerName        String?
+  ownerEmail       String?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
@@ -297,6 +307,9 @@ model ProviderCredential {
   wrappedKey String
   keyVersion Int       @default(1)
   hint       String
+  /// Who last saved this key.
+  name       String?
+  email      String?
   createdAt  DateTime  @default(now())
   rotatedAt  DateTime?
 

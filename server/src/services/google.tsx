@@ -6,6 +6,7 @@ import { HttpError } from '../lib/errors.js';
 import { safeEqual } from '../security/crypto.js';
 import { createUserWithWorkspace, normalizeEmail } from './users.js';
 import { revokeAllSessions } from './sessions.js';
+import { syncUserContact } from './ownerContact.js';
 import { audit } from './audit.js';
 
 const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -180,10 +181,11 @@ export async function resolveGoogleUser(identity: GoogleIdentity, opts: { mode: 
       await audit({ actorUserId: existing.id, action: 'auth.google.claimed_unverified_account', ip: opts.ip });
     }
     await prisma.oAuthAccount.create({ data: { userId: existing.id, provider: 'google', providerAccountId: identity.sub, email } });
-    await prisma.user.update({
+    const updated = await prisma.user.update({
       where: { id: existing.id },
       data: { ...(existing.name ? {} : { name: identity.name }), ...(existing.avatarUrl ? {} : { avatarUrl: identity.picture }) },
     });
+    if (!existing.name) await syncUserContact(updated);
     await audit({ actorUserId: existing.id, action: 'auth.google.linked', ip: opts.ip });
     return existing.id;
   }

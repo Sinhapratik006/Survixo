@@ -7,13 +7,15 @@ import { requireOrg } from '../middleware/org.js';
 import { rateLimit, userKey } from '../middleware/rateLimit.js';
 import { hashPassword, verifyPassword } from '../security/password.js';
 import { audit } from '../services/audit.js';
+import { syncOwnerContact, syncUserContact } from '../services/ownerContact.js';
 import { clearSessionCookies, clientIp, revokeAllSessions } from '../services/sessions.js';
 
 export const settingsRouter = Router();
 
 settingsRouter.patch('/profile', async (req, res) => {
   const body = parse(z.object({ name: z.string().trim().min(1).max(100).optional(), theme: z.enum(['light', 'dark', 'system']).optional() }), req.body);
-  await prisma.user.update({ where: { id: req.auth!.user.id }, data: body });
+  const user = await prisma.user.update({ where: { id: req.auth!.user.id }, data: body, select: { id: true, name: true, email: true } });
+  if (body.name !== undefined) await syncUserContact(user);
   res.json({ ok: true });
 });
 
@@ -90,6 +92,9 @@ settingsRouter.delete('/account', rateLimit({ name: 'account-delete', windowSeco
   const personal = memberships.filter((m) => m.org.personal || m.org._count.members === 1).map((m) => m.orgId);
   await audit({ actorUserId: null, action: 'account.deleted', targetType: 'user', targetId: user.id, ip: clientIp(req) });
   await prisma.$transaction([prisma.organization.deleteMany({ where: { id: { in: personal } } }), prisma.user.delete({ where: { id: user.id } })]);
+  // Teams the user leaves behind must not keep their details.
+  for (const m of memberships) if (!personal.includes(m.orgId)) await syncOwnerContact(m.orgId);
+  await prisma.providerCredential.updateMany({ where: { email: user.email }, data: { name: null, email: null } });
   clearSessionCookies(res);
   res.json({ ok: true });
 });

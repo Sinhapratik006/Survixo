@@ -91,6 +91,30 @@ function ConnectServer({ onConnected }) {
   );
 }
 
+/** How much traffic an offer takes: parallel requests, and how long one request may run. */
+function LimitFields({ concurrency, timeout, onConcurrency, onTimeout }) {
+  return (
+    <>
+      <Input
+        label="Requests at once"
+        type="number" min="1" max="1000" step="1"
+        value={concurrency}
+        onChange={(e) => onConcurrency(e.target.value)}
+        helper="Requests over this limit go to another seller, or are refused if there is none."
+        required
+      />
+      <Input
+        label="Time limit (seconds)"
+        type="number" min="1" max="300" step="1"
+        value={timeout}
+        onChange={(e) => onTimeout(e.target.value)}
+        helper="Longest one whole reply may take. A buyer's own limit can be shorter."
+        required
+      />
+    </>
+  );
+}
+
 function AddOffer({ endpoints, models, feeBps, onCreated }) {
   const verified = endpoints.filter((e) => e.status === 'VERIFIED');
   const [endpointId, setEndpointId] = useState('');
@@ -98,6 +122,8 @@ function AddOffer({ endpoints, models, feeBps, onCreated }) {
   const [upstreamModel, setUpstreamModel] = useState('');
   const [inputPrice, setInputPrice] = useState('');
   const [outputPrice, setOutputPrice] = useState('');
+  const [concurrency, setConcurrency] = useState('8');
+  const [timeout, setTimeoutSeconds] = useState('30');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -125,11 +151,15 @@ function AddOffer({ endpoints, models, feeBps, onCreated }) {
         upstreamModel,
         inputPriceUsd: Number(inputPrice),
         outputPriceUsd: Number(outputPrice),
+        maxConcurrency: Number(concurrency),
+        timeoutMs: Number(timeout) * 1000,
       });
       setModelId('');
       setUpstreamModel('');
       setInputPrice('');
       setOutputPrice('');
+      setConcurrency('8');
+      setTimeoutSeconds('30');
       onCreated(res.data.offer);
     } catch (err) {
       setError(err.message || 'Could not create this offer.');
@@ -173,6 +203,9 @@ function AddOffer({ endpoints, models, feeBps, onCreated }) {
           You keep {keepPct}% of what buyers pay.
         </div>
       </div>
+      <div className="grid gap-4 md:grid-cols-3">
+        <LimitFields concurrency={concurrency} timeout={timeout} onConcurrency={setConcurrency} onTimeout={setTimeoutSeconds} />
+      </div>
       {error && <p className="text-sm text-rose-500" role="alert">{error}</p>}
       <Button type="submit" disabled={busy}>
         <Cpu className="w-4 h-4" /> {busy ? 'Saving…' : 'Add offer'}
@@ -184,6 +217,7 @@ function AddOffer({ endpoints, models, feeBps, onCreated }) {
 function OfferRow({ offer, onChanged, onRemoved }) {
   const [busy, setBusy] = useState('');
   const [steps, setSteps] = useState(null);
+  const [limits, setLimits] = useState(null); // { concurrency, timeout } while editing
   const [error, setError] = useState('');
 
   const run = async (what, fn) => {
@@ -206,6 +240,17 @@ function OfferRow({ offer, onChanged, onRemoved }) {
     });
   const activate = () => run('activate', async () => onChanged((await api.post(`/api/sellers/offers/${offer.id}/activate`)).data.offer));
   const pause = () => run('pause', async () => onChanged((await api.post(`/api/sellers/offers/${offer.id}/pause`)).data.offer));
+  const saveLimits = (e) => {
+    e.preventDefault();
+    return run('limits', async () => {
+      const res = await api.patch(`/api/sellers/offers/${offer.id}`, {
+        maxConcurrency: Number(limits.concurrency),
+        timeoutMs: Number(limits.timeout) * 1000,
+      });
+      onChanged(res.data.offer);
+      setLimits(null);
+    });
+  };
   const remove = () =>
     run('remove', async () => {
       await api.delete(`/api/sellers/offers/${offer.id}`);
@@ -221,6 +266,7 @@ function OfferRow({ offer, onChanged, onRemoved }) {
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Serves <code>{offer.upstreamModel}</code> · {formatUsd(offer.inputPriceUsd)} in / {formatUsd(offer.outputPriceUsd)} out per 1M tokens
+            {' · '}{offer.maxConcurrency} at once · {offer.timeoutMs / 1000}s limit
             {offer.stats?.requests ? ` · ${offer.stats.requests} requests` : ''}
           </p>
           {offer.validationError && <p className="text-xs text-rose-500 mt-1">{offer.validationError}</p>}
@@ -246,10 +292,31 @@ function OfferRow({ offer, onChanged, onRemoved }) {
             <Play className="w-3.5 h-3.5" /> Go live
           </Button>
         )}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setLimits(limits ? null : { concurrency: String(offer.maxConcurrency), timeout: String(offer.timeoutMs / 1000) })}
+          disabled={!!busy}
+        >
+          {limits ? 'Cancel' : 'Edit limits'}
+        </Button>
         <Button size="sm" variant="danger" onClick={remove} disabled={!!busy}>
           <Trash2 className="w-3.5 h-3.5" /> Remove
         </Button>
       </div>
+      {limits && (
+        <form onSubmit={saveLimits} className="mt-3 grid gap-4 md:grid-cols-3">
+          <LimitFields
+            concurrency={limits.concurrency}
+            timeout={limits.timeout}
+            onConcurrency={(concurrency) => setLimits((l) => ({ ...l, concurrency }))}
+            onTimeout={(timeout) => setLimits((l) => ({ ...l, timeout }))}
+          />
+          <div className="md:pt-5">
+            <Button type="submit" size="sm" disabled={!!busy}>{busy === 'limits' ? 'Saving…' : 'Save limits'}</Button>
+          </div>
+        </form>
+      )}
       {error && <p className="mt-2 text-sm text-rose-500" role="alert">{error}</p>}
       {steps && (
         <ul className="mt-3 space-y-1">

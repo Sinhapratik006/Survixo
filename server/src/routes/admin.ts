@@ -1,5 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { prisma } from '../lib/prisma.js';
+import { env } from '../config/env.js';
 import { notFound, forbidden, badRequest, unauthorized } from '../lib/errors.js';
 import { microsToUsd } from '../lib/money.js';
 import { InferenceError } from '../services/inference.js';
@@ -81,7 +82,7 @@ adminRouter.post('/marketplace/payout-accounts/:id/verify', requireAdmin, async 
 /**
  * Organizations, for granting the verified-provider badge (which unlocks
  * key-pool listings). Searches by organization name/slug or an owner's email.
- * Without a search: verified providers, plus `pending`, the organizations
+ * Without a search: verified providers and sellers with a custom fee, plus `pending`, the organizations
  * that asked for access (from the seller dashboard) and are not verified yet.
  */
 adminRouter.get('/providers', requireAdmin, async (req, res) => {
@@ -106,7 +107,7 @@ adminRouter.get('/providers', requireAdmin, async (req, res) => {
             { members: { some: { user: { email: { contains: q, mode: 'insensitive' } } } } },
           ],
         }
-      : { OR: [{ verifiedProvider: true }, { id: { in: [...requestByOrg.keys()] }, verifiedProvider: false }] },
+      : { OR: [{ verifiedProvider: true }, { platformFeeBps: { not: null } }, { id: { in: [...requestByOrg.keys()] }, verifiedProvider: false }] },
     orderBy: [{ verifiedProvider: 'desc' }, { createdAt: 'desc' }],
     take: 50,
     select: {
@@ -114,17 +115,20 @@ adminRouter.get('/providers', requireAdmin, async (req, res) => {
       name: true,
       slug: true,
       verifiedProvider: true,
+      platformFeeBps: true,
       createdAt: true,
       members: { where: { role: 'OWNER' }, take: 1, select: { user: { select: { email: true, name: true } } } },
       _count: { select: { listings: true } },
     },
   });
   res.json({
+    defaultFeeBps: env.PLATFORM_FEE_BPS,
     data: orgs.map((o) => ({
       id: o.id,
       name: o.name,
       slug: o.slug,
       verifiedProvider: o.verifiedProvider,
+      platformFeeBps: o.platformFeeBps,
       ownerEmail: o.members[0]?.user.email ?? null,
       ownerName: o.members[0]?.user.name ?? null,
       listingCount: o._count.listings,
@@ -167,6 +171,25 @@ adminRouter.post('/orgs/:id/verified-provider', requireAdmin, async (req, res) =
     targetType: 'organization',
     targetId: org.id,
     ip: clientIp(req),
+  });
+  res.json({ org });
+});
+
+/** Set a seller's agreed platform fee on inference sales; null returns them to the platform default. */
+adminRouter.post('/orgs/:id/platform-fee', requireAdmin, async (req, res) => {
+  const body = parse(z.object({ feeBps: z.number().int().min(0).max(5000).nullable() }), req.body);
+  const id = String(req.params.id);
+  const before = await prisma.organization.findUnique({ where: { id }, select: { platformFeeBps: true } });
+  if (!before) throw notFound('Organization not found');
+  const org = await prisma.organization.update({ where: { id }, data: { platformFeeBps: body.feeBps }, select: { id: true, platformFeeBps: true } });
+  await audit({
+    orgId: org.id,
+    actorUserId: req.auth!.user.id,
+    action: 'admin.seller.fee_changed',
+    targetType: 'organization',
+    targetId: org.id,
+    ip: clientIp(req),
+    metadata: { from: before.platformFeeBps, to: org.platformFeeBps },
   });
   res.json({ org });
 });

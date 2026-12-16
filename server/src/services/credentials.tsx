@@ -3,12 +3,13 @@ import { decryptSecret, encryptSecret, secretHint } from '../security/crypto.js'
 
 const context = (endpointId: string) => `endpoint-credential:${endpointId}`;
 
-export async function storeEndpointCredential(endpointId: string, secret: string): Promise<void> {
+export async function storeEndpointCredential(endpointId: string, secret: string, savedBy: { name: string | null; email: string }): Promise<void> {
+  const who = { name: savedBy.name, email: savedBy.email };
   const enc = encryptSecret(secret, context(endpointId));
   await prisma.providerCredential.upsert({
     where: { endpointId },
-    create: { endpointId, ...enc, hint: secretHint(secret) },
-    update: { ...enc, hint: secretHint(secret), rotatedAt: new Date() },
+    create: { endpointId, ...enc, hint: secretHint(secret), ...who },
+    update: { ...enc, hint: secretHint(secret), rotatedAt: new Date(), ...who },
   });
 }
 

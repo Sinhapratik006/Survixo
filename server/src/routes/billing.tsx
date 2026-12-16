@@ -13,13 +13,14 @@ import { audit } from '../services/audit.js';
 import { clientIp } from '../services/sessions.js';
 import { logger } from '../lib/logger.js';
 import { randomBase62 } from '../lib/ids.js';
+import { sellerFeeBps } from '../lib/platformFee.js';
 
 export const billingRouter = Router();
 
 billingRouter.use(requireOrg());
 
 billingRouter.get('/overview', requirePermission('billing:view'), async (req, res) => {
-  const org = await prisma.organization.findUniqueOrThrow({ where: { id: req.org!.id }, select: { balanceMicros: true, heldMicros: true, sellerBalanceMicros: true } });
+  const org = await prisma.organization.findUniqueOrThrow({ where: { id: req.org!.id }, select: { balanceMicros: true, heldMicros: true, sellerBalanceMicros: true, platformFeeBps: true } });
   const demoCredit = await prisma.billingTransaction.aggregate({ where: { orgId: req.org!.id, type: 'DEMO_CREDIT' }, _sum: { amountMicros: true } });
   res.json({
     balanceUsd: microsToUsd(org.balanceMicros),
@@ -27,7 +28,7 @@ billingRouter.get('/overview', requirePermission('billing:view'), async (req, re
     sellerBalanceUsd: microsToUsd(org.sellerBalanceMicros),
     demoCreditUsd: microsToUsd(demoCredit._sum.amountMicros),
     billingMode: env.BILLING_MODE,
-    platformFeeBps: env.PLATFORM_FEE_BPS,
+    platformFeeBps: sellerFeeBps(org),
     demoCreditCapUsd: DEMO_CREDIT_CAP_USD,
   });
 });

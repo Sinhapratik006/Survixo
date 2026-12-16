@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Offer, SellerEndpoint } from '@prisma/client';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
+import { sellerFeeBps } from '../lib/platformFee.js';
 import { HttpError, badRequest, notFound } from '../lib/errors.js';
 import { microsToUsd, nullableMicrosToUsd, pricePerMToUsd, usdPerMToPrice, usdToMicros } from '../lib/money.js';
 import { parse } from '../middleware/error.js';
@@ -77,7 +78,7 @@ sellersRouter.get('/overview', requirePermission('seller:view'), async (req, res
   const orgId = req.org!.id;
   const since = new Date(Date.now() - 30 * 86_400_000);
   const [org, offers, endpoints, daily, latency, payoutsPending] = await Promise.all([
-    prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { sellerBalanceMicros: true } }),
+    prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { sellerBalanceMicros: true, platformFeeBps: true } }),
     prisma.offer.groupBy({ by: ['status'], where: { sellerOrgId: orgId, status: { not: 'ARCHIVED' } }, _count: { _all: true } }),
     prisma.sellerEndpoint.count({ where: { orgId, status: { not: 'DISABLED' } } }),
     prisma.$queryRaw<Array<{ day: Date; requests: bigint; earnings: bigint | null; tokens: bigint | null }>>`
@@ -98,7 +99,7 @@ sellersRouter.get('/overview', requirePermission('seller:view'), async (req, res
   res.json({
     sellerBalanceUsd: microsToUsd(org.sellerBalanceMicros),
     pendingPayoutsUsd: microsToUsd(payoutsPending._sum.amountMicros),
-    platformFeeBps: env.PLATFORM_FEE_BPS,
+    platformFeeBps: sellerFeeBps(org),
     endpoints,
     offersByStatus: Object.fromEntries(offers.map((o) => [o.status, o._count._all])),
     last30d: {
@@ -171,10 +172,11 @@ sellersRouter.post('/endpoints', requirePermission('seller:manage'), async (req,
   }
   const count = await prisma.sellerEndpoint.count({ where: { orgId: req.org!.id, status: { not: 'DISABLED' } } });
   if (count >= 20) throw badRequest('At most 20 endpoints per organization');
+  const owner = await prisma.organization.findUniqueOrThrow({ where: { id: req.org!.id }, select: { ownerName: true, ownerEmail: true } });
   const endpoint = await prisma.sellerEndpoint.create({
-    data: { orgId: req.org!.id, name: body.name, adapter: body.adapter, baseUrl, config: config as never },
+    data: { orgId: req.org!.id, name: body.name, adapter: body.adapter, baseUrl, config: config as never, ...owner },
   });
-  if (body.apiKey && body.adapter !== 'demo') await storeEndpointCredential(endpoint.id, body.apiKey);
+  if (body.apiKey && body.adapter !== 'demo') await storeEndpointCredential(endpoint.id, body.apiKey, req.auth!.user);
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'seller.endpoint.created', targetType: 'endpoint', targetId: endpoint.id, ip: clientIp(req), metadata: { adapter: body.adapter } });
   const verified = await verifyEndpoint(endpoint.id);
   const full = await prisma.sellerEndpoint.findUniqueOrThrow({ where: { id: verified.id }, include: { credential: { select: { hint: true, rotatedAt: true } } } });
@@ -210,7 +212,7 @@ sellersRouter.patch('/endpoints/:id', requirePermission('seller:manage'), async 
     if (connectionChanged)
       await tx.offer.updateMany({ where: { endpointId: endpoint.id, status: { in: ['ACTIVE', 'PAUSED', 'DRAFT'] } }, data: { validatedAt: null, status: 'PAUSED', verifiedCapabilities: [] } });
   });
-  if (body.apiKey) await storeEndpointCredential(endpoint.id, body.apiKey);
+  if (body.apiKey) await storeEndpointCredential(endpoint.id, body.apiKey, req.auth!.user);
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: body.apiKey ? 'seller.credential.rotated' : 'seller.endpoint.updated', targetType: 'endpoint', targetId: endpoint.id, ip: clientIp(req) });
   const result = connectionChanged ? await verifyEndpoint(endpoint.id) : endpoint;
   const full = await prisma.sellerEndpoint.findUniqueOrThrow({ where: { id: result.id }, include: { credential: { select: { hint: true, rotatedAt: true } } } });

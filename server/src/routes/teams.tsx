@@ -8,6 +8,7 @@ import { permissionsFor, requireOrg, requirePermission } from '../middleware/org
 import { audit } from '../services/audit.js';
 import { clientIp } from '../services/sessions.js';
 import { normalizeEmail, uniqueOrgSlug } from '../services/users.js';
+import { syncOwnerContact } from '../services/ownerContact.js';
 
 export const teamsRouter = Router();
 
@@ -18,7 +19,7 @@ teamsRouter.post('/', requireOrg(), async (req, res) => {
   const owned = await prisma.membership.count({ where: { userId: req.auth!.user.id, role: 'OWNER' } });
   if (owned >= 10) throw badRequest('You can own at most 10 organizations');
   const org = await prisma.$transaction(async (tx) => {
-    const org = await tx.organization.create({ data: { name, slug: await uniqueOrgSlug(name) } });
+    const org = await tx.organization.create({ data: { name, slug: await uniqueOrgSlug(name), ownerName: req.auth!.user.name, ownerEmail: req.auth!.user.email } });
     await tx.membership.create({ data: { orgId: org.id, userId: req.auth!.user.id, role: 'OWNER' } });
     await tx.routingPolicy.create({ data: { orgId: org.id, name: 'Default', isDefault: true } });
     return org;
@@ -118,6 +119,7 @@ teamsRouter.patch('/current/members/:userId', requirePermission('members:manage'
   if ((m.role === 'OWNER' || role === 'OWNER') && req.org!.role !== 'OWNER') throw forbidden('Only owners can change owner roles');
   if (m.role === 'OWNER' && role !== 'OWNER' && (await ownerCount(req.org!.id)) <= 1) throw badRequest('An organization must keep at least one owner');
   await prisma.membership.update({ where: { id: m.id }, data: { role } });
+  await syncOwnerContact(req.org!.id);
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'member.role_changed', targetType: 'user', targetId: m.userId, ip: clientIp(req), metadata: { from: m.role, to: role } });
   res.json({ ok: true });
 });
@@ -131,6 +133,7 @@ teamsRouter.delete('/current/members/:userId', async (req, res) => {
   if (m.role === 'OWNER' && !self && req.org!.role !== 'OWNER') throw forbidden('Only owners can remove owners');
   if (m.role === 'OWNER' && (await ownerCount(req.org!.id)) <= 1) throw badRequest('An organization must keep at least one owner');
   await prisma.membership.delete({ where: { id: m.id } });
+  await syncOwnerContact(req.org!.id);
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: self ? 'member.left' : 'member.removed', targetType: 'user', targetId: m.userId, ip: clientIp(req) });
   res.json({ ok: true });
 });

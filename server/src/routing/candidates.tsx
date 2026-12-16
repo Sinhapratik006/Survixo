@@ -2,6 +2,7 @@ import { prisma } from '../lib/prisma.js';
 import { store } from '../lib/store.js';
 import { getAdapter } from '../providers/registry.js';
 import { env } from '../config/env.js';
+import { sellerFeeBps } from '../lib/platformFee.js';
 import { getOfferMetrics, getQualityScores } from '../services/stats.js';
 import type { Candidate } from './engine.js';
 
@@ -15,7 +16,7 @@ export async function loadCandidates(modelIds: string[]): Promise<Candidate[]> {
     where: { modelId: { in: modelIds }, status: { not: 'ARCHIVED' }, ...(env.DEMO_MODE ? {} : { isDemo: false }) },
     include: {
       endpoint: { select: { id: true, status: true, adapter: true } },
-      sellerOrg: { select: { id: true, name: true, slug: true } },
+      sellerOrg: { select: { id: true, name: true, slug: true, platformFeeBps: true } },
       model: { include: { capabilities: { select: { capability: true } } } },
     },
   });
@@ -75,6 +76,7 @@ export async function loadCandidates(modelIds: string[]): Promise<Candidate[]> {
         rpmLimit: o.rpmLimit,
         dailySpendCapMicros: o.dailySpendCapMicros,
         dailySoldMicros: m?.dailySoldMicros ?? 0n,
+        platformFeeBps: sellerFeeBps(o.sellerOrg),
       } satisfies Candidate,
     ];
   });

@@ -46,6 +46,8 @@ export interface Candidate {
   rpmLimit: number;
   dailySpendCapMicros: bigint | null;
   dailySoldMicros: bigint;
+  /** Platform fee on this seller's sales, in basis points. */
+  platformFeeBps: number;
 }
 
 export interface Weights {

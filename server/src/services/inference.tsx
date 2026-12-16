@@ -1,6 +1,5 @@
 import type { Prisma, RequestSource } from '@prisma/client';
 import { z } from 'zod';
-import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { store } from '../lib/store.js';
 import { logger } from '../lib/logger.js';
@@ -515,7 +514,7 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
       const outputTokens = usage?.completion_tokens ?? estimateTextTokens(content + (toolCalls ? JSON.stringify(toolCalls) : ''));
       // Charges never exceed the funds reserved before dispatch.
       const cost = minBig(tokenCostMicros(inputTokens, outputTokens, c.inputPrice, c.outputPrice), holdMicros);
-      const { fee, seller } = feeSplit(cost, env.PLATFORM_FEE_BPS);
+      const { fee, seller } = feeSplit(cost, c.platformFeeBps);
       const baseline =
         c.baselineInputPrice !== null && c.baselineOutputPrice !== null
           ? tokenCostMicros(inputTokens, outputTokens, c.baselineInputPrice, c.baselineOutputPrice)
@@ -610,7 +609,7 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
       if (streamStarted && sink) {
         const outputTokens = estimateTextTokens(content);
         const cost = minBig(tokenCostMicros(estIn, outputTokens, c.inputPrice, c.outputPrice), holdMicros);
-        const { fee, seller } = feeSplit(cost, env.PLATFORM_FEE_BPS);
+        const { fee, seller } = feeSplit(cost, c.platformFeeBps);
         await settleSuccess({
           requestId: id,
           orgId: ctx.orgId,

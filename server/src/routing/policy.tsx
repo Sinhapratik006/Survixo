@@ -39,7 +39,8 @@ export const DEFAULT_POLICY: EffectivePolicy = {
   preferredSellers: [],
   allowDemoOffers: true,
   maxRetries: 2,
-  timeoutMs: 30_000,
+  // The highest an offer may set, so without a saved policy the seller's own timeout applies.
+  timeoutMs: 300_000,
   weightPrice: 0.5,
   weightLatency: 0.2,
   weightQuality: 0.2,

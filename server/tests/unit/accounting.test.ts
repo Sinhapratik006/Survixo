@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { sellerFeeBps } from '../../src/lib/platformFee.js';
 import { feeSplit, microsToUsd, tokenCostMicros, usdToMicros } from '../../src/lib/money.js';
 import { computeReliability, latencyComponent, wilsonLowerBound, RELIABILITY_MIN_SAMPLES } from '../../src/services/reliability.js';
 import { backoffMs } from '../../src/services/offerHealth.js';
@@ -23,6 +24,13 @@ describe('token cost accounting', () => {
     const { fee, seller } = feeSplit(1_000_003n, 500);
     expect(fee).toBe(50_000n);
     expect(seller + fee).toBe(1_000_003n);
+  });
+
+  it("uses a seller's agreed fee, including 0%, and the platform default otherwise", () => {
+    expect(sellerFeeBps({ platformFeeBps: 100 })).toBe(100);
+    expect(sellerFeeBps({ platformFeeBps: 0 })).toBe(0);
+    expect(sellerFeeBps({ platformFeeBps: null })).toBe(500);
+    expect(feeSplit(1_000_000n, sellerFeeBps({ platformFeeBps: 100 }))).toEqual({ fee: 10_000n, seller: 990_000n });
   });
 
   it('converts between USD and micros', () => {

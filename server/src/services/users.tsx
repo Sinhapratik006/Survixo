@@ -43,7 +43,7 @@ export async function createUserWithWorkspace(input: {
         ...(input.google ? { accounts: { create: { provider: 'google', providerAccountId: input.google.sub, email: input.google.email } } } : {}),
       },
     });
-    const org = await tx.organization.create({ data: { name: `${displayName}'s workspace`, slug, personal: true } });
+    const org = await tx.organization.create({ data: { name: `${displayName}'s workspace`, slug, personal: true, ownerName: user.name, ownerEmail: user.email } });
     await tx.membership.create({ data: { orgId: org.id, userId: user.id, role: 'OWNER' } });
     await tx.routingPolicy.create({ data: { orgId: org.id, name: 'Default', mode: 'LOWEST_COST', isDefault: true } });
     return { user, orgId: org.id };

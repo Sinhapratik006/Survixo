@@ -6,16 +6,60 @@ import Footer from '../../components/Footer';
 import Button from '../../components/Button';
 import { api } from '../../lib/api.js';
 
+/** The seller's platform fee on inference sales. Empty = the platform default. */
+function FeeEditor({ org, defaultFeeBps, onSaved }) {
+  const [value, setValue] = useState(org.platformFeeBps === null ? '' : String(org.platformFeeBps / 100));
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const save = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setMessage('');
+    try {
+      const feeBps = value.trim() === '' ? null : Math.round(Number(value) * 100);
+      const res = await api.post(`/api/admin/orgs/${org.id}/platform-fee`, { feeBps });
+      onSaved(res.data.org.platformFeeBps);
+      setMessage('Saved');
+    } catch (err) {
+      setMessage(err.message || 'Could not save the fee');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+      <label className="flex items-center gap-2">
+        Inference fee %
+        <input
+          type="number"
+          min="0"
+          max="50"
+          step="0.01"
+          value={value}
+          onChange={(e) => { setValue(e.target.value); setMessage(''); }}
+          placeholder={defaultFeeBps === null ? 'Default' : `${defaultFeeBps / 100} (default)`}
+          className="w-28 rounded-lg border border-slate-200 dark:border-navy-600 bg-white dark:bg-navy-900/40 px-2 py-1 text-slate-900 dark:text-white"
+        />
+      </label>
+      <Button type="submit" size="sm" variant="outline" disabled={saving}>{saving ? 'Saving…' : 'Save fee'}</Button>
+      {message && <span role="status">{message}</span>}
+    </form>
+  );
+}
+
 /**
  * Admin: grant or remove the Verified provider badge. Verified providers can
  * create key-pool listings (many keys, one per buyer). Removing the badge
- * pauses their active pools.
+ * pauses their active pools. Also sets a seller's agreed inference fee.
  */
 export default function AdminProvidersPage() {
   const router = useRouter();
   const [allowed, setAllowed] = useState(null);
   const [q, setQ] = useState('');
   const [rows, setRows] = useState([]);
+  const [defaultFeeBps, setDefaultFeeBps] = useState(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -37,6 +81,7 @@ export default function AdminProvidersPage() {
     try {
       const res = await api.get('/api/admin/providers', { query: { q: q.trim() || undefined } });
       setRows(res.data.data);
+      setDefaultFeeBps(res.data.defaultFeeBps ?? null);
     } catch (err) {
       setError(err.message || 'Search failed');
     } finally {
@@ -87,7 +132,7 @@ export default function AdminProvidersPage() {
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Organization name, slug or owner email (empty = requests + verified)"
+              placeholder="Organization name, slug or owner email (empty = requests, verified + custom fees)"
               className="w-full rounded-xl border border-slate-200 dark:border-navy-600 bg-white dark:bg-navy-900/40 py-2 pl-9 pr-3 text-sm text-slate-900 dark:text-white"
             />
           </div>
@@ -114,6 +159,11 @@ export default function AdminProvidersPage() {
                   {o.ownerName ? `${o.ownerName} · ` : ''}
                   {o.ownerEmail || 'no owner'} · {o.listingCount} listing{o.listingCount === 1 ? '' : 's'} · {o.slug}
                 </p>
+                <FeeEditor
+                  org={o}
+                  defaultFeeBps={defaultFeeBps}
+                  onSaved={(platformFeeBps) => setRows((list) => list.map((x) => (x.id === o.id ? { ...x, platformFeeBps } : x)))}
+                />
                 {o.request && (
                   <div className="mt-2 rounded-lg border border-amber-200 dark:border-amber-900/30 bg-white/70 dark:bg-navy-900/40 p-2.5 text-xs text-slate-700 dark:text-slate-300 space-y-0.5">
                     <p className="font-medium text-amber-700 dark:text-amber-400">

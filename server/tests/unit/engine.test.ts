@@ -39,6 +39,7 @@ function candidate(over: Partial<Candidate> = {}): Candidate {
     rpmLimit: 100,
     dailySpendCapMicros: null,
     dailySoldMicros: 0n,
+    platformFeeBps: 500,
     ...over,
   };
 }
