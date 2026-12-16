@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { store } from '../lib/store.js';
 import { logger } from '../lib/logger.js';
 import { requestId as newRequestId } from '../lib/ids.js';
-import { feeSplit, microsToUsd, minBig, nullableMicrosToUsd, tokenCostMicros, usdToMicros } from '../lib/money.js';
+import { microsToUsd, minBig, nullableMicrosToUsd, tokenCostMicros, usdToMicros } from '../lib/money.js';
 import { redactDeep, sanitizeUpstreamError } from '../security/redact.js';
 import { getAdapter } from '../providers/registry.js';
 import { AdapterError, type ChatMessage, type UpstreamChatRequest, type UsageInfo } from '../providers/types.js';
@@ -514,7 +514,6 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
       const outputTokens = usage?.completion_tokens ?? estimateTextTokens(content + (toolCalls ? JSON.stringify(toolCalls) : ''));
       // Charges never exceed the funds reserved before dispatch.
       const cost = minBig(tokenCostMicros(inputTokens, outputTokens, c.inputPrice, c.outputPrice), holdMicros);
-      const { fee, seller } = feeSplit(cost, c.platformFeeBps);
       const baseline =
         c.baselineInputPrice !== null && c.baselineOutputPrice !== null
           ? tokenCostMicros(inputTokens, outputTokens, c.baselineInputPrice, c.baselineOutputPrice)
@@ -530,8 +529,7 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
         sellerOrgId: c.sellerOrgId,
         holdMicros,
         costMicros: cost,
-        feeMicros: fee,
-        sellerMicros: seller,
+        feeBps: c.platformFeeBps,
         baselineMicros: baseline,
         inputTokens,
         outputTokens,
@@ -609,7 +607,6 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
       if (streamStarted && sink) {
         const outputTokens = estimateTextTokens(content);
         const cost = minBig(tokenCostMicros(estIn, outputTokens, c.inputPrice, c.outputPrice), holdMicros);
-        const { fee, seller } = feeSplit(cost, c.platformFeeBps);
         await settleSuccess({
           requestId: id,
           orgId: ctx.orgId,
@@ -619,8 +616,7 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
           sellerOrgId: c.sellerOrgId,
           holdMicros,
           costMicros: cost,
-          feeMicros: fee,
-          sellerMicros: seller,
+          feeBps: c.platformFeeBps,
           baselineMicros: null,
           inputTokens: estIn,
           outputTokens,

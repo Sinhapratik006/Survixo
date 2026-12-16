@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Button from './Button';
 import Logo from './Logo';
-import { Menu, X, LogOut } from 'lucide-react';
+import { Menu, X, LogOut, Wallet } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { cn } from './lib/cn.js';
 
@@ -69,10 +69,10 @@ export default function Navbar() {
   return (
     <header className="sticky top-0 z-50 border-b border-line bg-[#070707]/90 backdrop-blur-md">
       <div className="container-page">
-        <nav className="flex items-center gap-10 h-[70px]">
+        <nav className="flex items-center gap-6 xl:gap-10 h-[70px]">
           <Logo />
 
-          <div className="hidden lg:flex items-center gap-7 ml-auto font-mono text-[13px] uppercase tracking-[0.06em]">
+          <div className="hidden lg:flex items-center gap-4 xl:gap-7 ml-auto font-mono text-[13px] uppercase tracking-[0.06em]">
             {links.map((link) => (
               <Link
                 key={link.name}
@@ -90,9 +90,14 @@ export default function Navbar() {
 
           <div className="hidden lg:flex items-center gap-3">
             {authed === true && (
-              <Button variant="outline" size="sm" onClick={handleLogout}>
-                <LogOut className="w-3.5 h-3.5" /> Sign out
-              </Button>
+              <>
+                <Button size="sm" onClick={() => router.push('/app/billing')}>
+                  <Wallet className="w-3.5 h-3.5" /> Add funds
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleLogout}>
+                  <LogOut className="w-3.5 h-3.5" /> Sign out
+                </Button>
+              </>
             )}
             {authed === false && (
               <Button variant="outline" size="sm" onClick={() => router.push('/login')}>
@@ -137,9 +142,14 @@ export default function Navbar() {
             </div>
             <div className="pt-4 grid gap-3">
               {authed === true && (
-                <Button variant="outline" className="w-full" onClick={handleLogout}>
-                  <LogOut className="w-3.5 h-3.5" /> Sign out
-                </Button>
+                <>
+                  <Button className="w-full" onClick={() => { setIsOpen(false); router.push('/app/billing'); }}>
+                    <Wallet className="w-3.5 h-3.5" /> Add funds
+                  </Button>
+                  <Button variant="outline" className="w-full" onClick={handleLogout}>
+                    <LogOut className="w-3.5 h-3.5" /> Sign out
+                  </Button>
+                </>
               )}
               {authed === false && (
                 <Button variant="outline" className="w-full" onClick={() => { setIsOpen(false); router.push('/login'); }}>

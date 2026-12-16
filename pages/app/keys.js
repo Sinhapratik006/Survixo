@@ -177,7 +177,7 @@ export default function KeysPage() {
           <p className="text-sm text-slate-600 dark:text-slate-300">
             Your API key is used as a Bearer token against{' '}
             <code className="font-mono text-xs bg-slate-100 dark:bg-navy-800 px-1.5 py-0.5 rounded">
-              https://api.surplusintelligence.ai/v1
+              https://api.apitradex.com/v1
             </code>
             . The secret is shown only once when created — copy it now or rotate the key later.
           </p>

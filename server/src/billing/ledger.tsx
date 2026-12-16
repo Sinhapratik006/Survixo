@@ -1,5 +1,6 @@
 import { Prisma, type PayoutNetwork, type TransactionType } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { splitCharge } from '../lib/money.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -36,8 +37,8 @@ export interface SettleInput {
   sellerOrgId: string;
   holdMicros: bigint;
   costMicros: bigint;
-  feeMicros: bigint;
-  sellerMicros: bigint;
+  /** The seller's platform fee, in basis points. */
+  feeBps: number;
   baselineMicros: bigint | null;
   inputTokens: number;
   outputTokens: number;
@@ -86,16 +87,22 @@ async function upsertUsage(
 
 /**
  * Settle a completed request in one database transaction: release the hold,
- * debit the actual cost, credit the seller's earnings (minus platform fee),
+ * debit the actual cost, credit the seller's earnings (minus platform fee, and
+ * nothing for the part paid with demo credit),
  * update the daily usage rollup and per-key spend. The unique constraint on
  * (type, requestId) guarantees a request can never be billed twice.
  */
 export async function settleSuccess(input: SettleInput): Promise<void> {
   await prisma.$transaction(async (tx) => {
+    // Locked so two requests settling together can't both spend the same demo credit.
+    const [wallet] = await tx.$queryRaw<Array<{ demoBalanceMicros: bigint }>>`
+      SELECT "demoBalanceMicros" FROM "Organization" WHERE id = ${input.orgId} FOR UPDATE`;
+    const split = splitCharge(input.costMicros, wallet?.demoBalanceMicros ?? 0n, input.feeBps);
     const [buyer] = await tx.$queryRaw<Array<{ balanceMicros: bigint }>>`
       UPDATE "Organization"
       SET "balanceMicros" = "balanceMicros" + ${input.holdMicros} - ${input.costMicros},
-          "heldMicros" = GREATEST("heldMicros" - ${input.holdMicros}, 0)
+          "heldMicros" = GREATEST("heldMicros" - ${input.holdMicros}, 0),
+          "demoBalanceMicros" = "demoBalanceMicros" - ${split.demo}
       WHERE id = ${input.orgId} RETURNING "balanceMicros"`;
     await tx.billingTransaction.create({
       data: {
@@ -108,17 +115,17 @@ export async function settleSuccess(input: SettleInput): Promise<void> {
       },
     });
     const [seller] = await tx.$queryRaw<Array<{ sellerBalanceMicros: bigint }>>`
-      UPDATE "Organization" SET "sellerBalanceMicros" = "sellerBalanceMicros" + ${input.sellerMicros}
+      UPDATE "Organization" SET "sellerBalanceMicros" = "sellerBalanceMicros" + ${split.seller}
       WHERE id = ${input.sellerOrgId} RETURNING "sellerBalanceMicros"`;
     await tx.billingTransaction.create({
       data: {
         orgId: input.sellerOrgId,
         type: 'SELLER_EARNING',
         account: 'SELLER',
-        amountMicros: input.sellerMicros,
+        amountMicros: split.seller,
         balanceAfterMicros: seller?.sellerBalanceMicros ?? null,
         requestId: input.requestId,
-        description: `Served ${input.modelId} (platform fee ${(Number(input.feeMicros) / 1e6).toFixed(6)} USD)`,
+        description: `Served ${input.modelId} (platform fee ${(Number(split.fee) / 1e6).toFixed(6)} USD${split.demo > 0n ? `; ${(Number(split.demo) / 1e6).toFixed(6)} USD was demo credit, which earns nothing` : ''})`,
       },
     });
     await upsertUsage(tx, input.orgId, input.apiKeyId, input.modelId, {
@@ -145,8 +152,8 @@ export async function settleSuccess(input: SettleInput): Promise<void> {
         outputTokens: input.outputTokens,
         usageEstimated: input.usageEstimated,
         costMicros: input.costMicros,
-        platformFeeMicros: input.feeMicros,
-        sellerEarningMicros: input.sellerMicros,
+        platformFeeMicros: split.fee,
+        sellerEarningMicros: split.seller,
         baselineCostMicros: input.baselineMicros,
         latencyMs: input.latencyMs,
         ttftMs: input.ttftMs,
@@ -199,31 +206,41 @@ export async function settleFailure(input: {
   });
 }
 
-/** Idempotent balance credit (purchases, demo credits, refunds, adjustments). */
-export async function creditBalance(input: {
+export interface CreditInput {
   orgId: string;
   amountMicros: bigint;
   type: Extract<TransactionType, 'CREDIT_PURCHASE' | 'DEMO_CREDIT' | 'REFUND' | 'ADJUSTMENT'>;
   paymentRef: string;
   description: string;
-}): Promise<{ applied: boolean }> {
+}
+
+/** Change a buyer balance and record it, inside the caller's transaction. `demo` marks credit that isn't real money. */
+export async function applyCredit(tx: Tx, input: CreditInput, demo = input.type === 'DEMO_CREDIT'): Promise<bigint> {
+  const demoDelta = demo ? input.amountMicros : 0n;
+  const [org] = await tx.$queryRaw<Array<{ balanceMicros: bigint }>>`
+    UPDATE "Organization" SET "balanceMicros" = "balanceMicros" + ${input.amountMicros},
+      "demoBalanceMicros" = GREATEST("demoBalanceMicros" + ${demoDelta}, 0)
+    WHERE id = ${input.orgId} RETURNING "balanceMicros"`;
+  if (!org) throw new Error('Organization not found');
+  await tx.billingTransaction.create({
+    data: {
+      orgId: input.orgId,
+      type: input.type,
+      amountMicros: input.amountMicros,
+      balanceAfterMicros: org.balanceMicros,
+      paymentRef: input.paymentRef,
+      description: input.description,
+    },
+  });
+  return org.balanceMicros;
+}
+
+/** Idempotent balance credit (purchases, demo credits, refunds, adjustments). */
+export async function creditBalance(input: CreditInput): Promise<{ applied: boolean }> {
   try {
     await prisma.$transaction(async (tx) => {
-      const [org] = await tx.$queryRaw<Array<{ balanceMicros: bigint }>>`
-        UPDATE "Organization" SET "balanceMicros" = "balanceMicros" + ${input.amountMicros}
-        WHERE id = ${input.orgId} RETURNING "balanceMicros"`;
-      if (!org) throw new Error('Organization not found');
-      if (org.balanceMicros < 0n && input.amountMicros < 0n) throw new Error('Adjustment would make the balance negative');
-      await tx.billingTransaction.create({
-        data: {
-          orgId: input.orgId,
-          type: input.type,
-          amountMicros: input.amountMicros,
-          balanceAfterMicros: org.balanceMicros,
-          paymentRef: input.paymentRef,
-          description: input.description,
-        },
-      });
+      const balance = await applyCredit(tx, input);
+      if (balance < 0n && input.amountMicros < 0n) throw new Error('Adjustment would make the balance negative');
     });
     return { applied: true };
   } catch (err) {

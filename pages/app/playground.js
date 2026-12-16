@@ -3,14 +3,28 @@ import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import Button from '../../components/Button';
 import { cn } from '../../components/lib/cn.js';
-import { Eye, EyeOff, KeyRound, Send, Trash2, RefreshCw, CheckCircle2, XCircle, Loader2, ExternalLink, Settings2, Unplug, ShoppingBag, MessageSquare, Image as ImageIcon, Clapperboard, History, Plus, X } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Send, Boxes, Trash2, RefreshCw, CheckCircle2, XCircle, Loader2, ExternalLink, Settings2, Unplug, ShoppingBag, MessageSquare, Image as ImageIcon, Clapperboard, History, Plus, X } from 'lucide-react';
 import { chatTitle, deleteAllChats, deleteChat, fromStorage, getChat, getLastChatId, listChats, newId, saveChat, setLastChatId } from '../../lib/chatHistory.js';
 import { CopyButton, ImageResult, MessageContent, PreviewModal, VideoResult } from '../../components/PlaygroundContent.js';
 
 import { api, formatTokens } from '../../lib/api.js';
+import { readChatStream } from '../../lib/chatStream.js';
 
 /** Purchased marketplace keys appear as providers with this id prefix. */
 const PURCHASED = 'purchased:';
+
+/** ApiTradeX's own models, served by sellers and paid from the workspace balance. */
+const CATALOG = 'catalog';
+
+/** A catalog model in the shape the model picker uses. */
+const fromCatalog = (m) => ({
+  id: m.id,
+  name: m.name,
+  contextWindow: m.contextWindow,
+  ownedBy: m.provider?.name,
+  live: m.healthyOfferCount > 0,
+  price: m.bestOffer ? { input: m.bestOffer.inputPerM, output: m.bestOffer.outputPerM } : null,
+});
 
 /** What the prompt box makes: a chat reply, an image or a video. */
 const KINDS = [
@@ -25,6 +39,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function formatUsd(usd) {
   const n = Number(usd) || 0;
   if (n === 0) return '$0.00';
+  if (n < 0.0001) return '<$0.0001';
   if (n < 0.01) return `$${n.toFixed(4)}`;
   return `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -142,7 +157,7 @@ export default function PlaygroundPage() {
   const [pasteKey, setPasteKey] = useState('');
   const [pasteError, setPasteError] = useState('');
   const [providerId, setProviderId] = useState('');
-  const [mode, setMode] = useState('own'); // 'own' | 'purchased'
+  const [mode, setMode] = useState('own'); // 'catalog' | 'own' | 'purchased'
   const [keyInput, setKeyInput] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [keyStatus, setKeyStatus] = useState({}); // providerId -> { status, error }
@@ -188,7 +203,10 @@ export default function PlaygroundPage() {
 
   const isPurchased = providerId.startsWith(PURCHASED);
   const purchasedEntry = isPurchased ? purchased.find((x) => PURCHASED + x.id === providerId) : null;
-  const provider = purchasedEntry
+  const isCatalog = providerId === CATALOG;
+  const provider = isCatalog
+    ? { id: CATALOG, label: 'ApiTradeX', catalog: true, connected: {} }
+    : purchasedEntry
     ? { id: providerId, label: purchasedEntry.label, purchased: true, connected: { hint: purchasedEntry.hint } }
     : providers.find((p) => p.id === providerId);
   const connected = provider?.connected;
@@ -227,6 +245,13 @@ export default function PlaygroundPage() {
     setLoadingModels(true);
     setKeyStatus((s) => ({ ...s, [id]: { status: 'checking' } }));
     try {
+      if (id === CATALOG) {
+        const list = (await api.get('/api/models')).data.data.filter((m) => m.apiSupported).map(fromCatalog);
+        // Models someone is serving right now come first.
+        applyModels(id, list.sort((a, b) => Number(b.live) - Number(a.live)));
+        setKeyStatus((s) => ({ ...s, [id]: { status: 'valid' } }));
+        return;
+      }
       const res = id.startsWith(PURCHASED)
         ? await api.post('/api/playground/purchased/models', { id: id.slice(PURCHASED.length) }, { timeoutMs: 30000 })
         : await api.get(`/api/playground/byok/${id}/models`, { timeoutMs: 30000 });
@@ -267,7 +292,10 @@ export default function PlaygroundPage() {
   const switchMode = (next) => {
     if (next === mode) return;
     setMode(next);
-    if (next === 'own') {
+    if (next === 'catalog') {
+      setKind('chat'); // catalog models only chat
+      setProviderId(CATALOG);
+    } else if (next === 'own') {
       const first = providers.find((p) => p.connected) ?? providers[0];
       setProviderId(first ? first.id : '');
     } else {
@@ -325,7 +353,7 @@ export default function PlaygroundPage() {
   };
 
   useEffect(() => {
-    if (kind !== 'chat' && isConnected && providerId) void loadMedia(providerId);
+    if (kind !== 'chat' && isConnected && providerId && providerId !== CATALOG) void loadMedia(providerId);
   }, [kind, providerId, isConnected]);
 
   // Keep the newest message in view by scrolling the chat box only, never the
@@ -397,6 +425,11 @@ export default function PlaygroundPage() {
     setDraft('');
     setSending(true);
     const t = Number(temperature);
+    if (isCatalog) {
+      await sendToCatalog(history, temperature !== '' && Number.isFinite(t) ? t : undefined);
+      setSending(false);
+      return;
+    }
     try {
       const res = await api.post(
         isPurchased ? '/api/playground/purchased/chat' : '/api/playground/byok/chat',
@@ -422,6 +455,45 @@ export default function PlaygroundPage() {
       setMessages((m) => [...m, { id: newId(), role: 'assistant', error: { code: err.code, message: err.message }, content: err.message, providerLabel: provider?.label, model }]);
     } finally {
       setSending(false);
+    }
+  };
+
+  /** Chat with a catalog model. The reply is shown as it arrives. */
+  const sendToCatalog = async (history, temp) => {
+    const id = newId();
+    const started = Date.now();
+    const base = { providerLabel: provider?.label, model };
+    const show = (patch) =>
+      setMessages((list) =>
+        list.some((m) => m.id === id) ? list.map((m) => (m.id === id ? { ...m, ...patch } : m)) : [...list, { id, role: 'assistant', ...base, ...patch }],
+      );
+    try {
+      const res = await api.post(
+        '/api/playground/chat',
+        {
+          model,
+          messages: [...(system.trim() ? [{ role: 'system', content: system }] : []), ...history],
+          max_tokens: Number(maxTokens) || 1024,
+          ...(temp !== undefined ? { temperature: temp } : {}),
+          stream: true,
+        },
+        // Longer than the server's own limit, so the server's explanation is what the user sees.
+        { responseType: 'stream', timeoutMs: 310000 },
+      );
+      const r = await readChatStream(res.data, (content) => show({ content }));
+      if (r.error && !r.content) {
+        show({ error: r.error, content: r.error.message });
+        return;
+      }
+      show({
+        content: r.content || '(empty response)',
+        finishReason: r.error ? 'interrupted, the reply is incomplete' : r.finishReason,
+        latencyMs: r.meta?.latency_ms ?? Date.now() - started,
+        ...(r.usage ? { usage: { inputTokens: r.usage.prompt_tokens, outputTokens: r.usage.completion_tokens } } : {}),
+        ...(r.meta ? { cost: { usd: r.meta.cost_usd } } : {}),
+      });
+    } catch (err) {
+      show({ error: { code: err.code, message: err.message }, content: err.message });
     }
   };
 
@@ -638,17 +710,18 @@ export default function PlaygroundPage() {
       <main className="playground container-page py-5 sm:py-8">
         <div className="mb-6">
           <h1 className="text-[22px] sm:text-[28px] font-bold tracking-[-0.03em]">AI API Playground</h1>
-          <p className="mt-1 text-sm text-ink-muted">Chat, make images and videos, and preview websites with a key you bought on the marketplace or your own provider key. Keys from regular sellers work only here, and their real key never reaches your browser; verified providers give you the real key.</p>
+          <p className="mt-1 text-sm text-ink-muted">Chat, make images and videos, and preview websites with ApiTradeX models, a key you bought on the marketplace or your own provider key. Keys from regular sellers work only here, and their real key never reaches your browser; verified providers give you the real key.</p>
           {pageError && <p className="mt-2 font-mono text-xs text-rose-400">{pageError}</p>}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-5">
           {/* ── Setup panel ── */}
           <aside className="min-w-0 border border-line-2 bg-[#0a0a0a] p-4 sm:p-5 space-y-5 self-start">
-            <div className="grid grid-cols-2 border border-line-2" role="tablist" aria-label="Key type">
+            <div className="grid grid-cols-3 border border-line-2" role="tablist" aria-label="Key type">
               {[
-                ['own', 'Your own key', KeyRound],
-                ['purchased', 'Purchased key', ShoppingBag],
+                ['catalog', 'ApiTradeX', Boxes],
+                ['own', 'Own key', KeyRound],
+                ['purchased', 'Purchased', ShoppingBag],
               ].map(([id, text, Icon]) => (
                 <button
                   key={id}
@@ -657,7 +730,7 @@ export default function PlaygroundPage() {
                   aria-selected={mode === id}
                   onClick={() => switchMode(id)}
                   className={cn(
-                    'flex items-center justify-center gap-1.5 px-2 py-2 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors',
+                    'flex items-center justify-center gap-1.5 px-1 py-2 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors',
                     mode === id ? 'bg-ink text-[#0a0a0a]' : 'text-ink-muted hover:text-ink',
                   )}
                 >
@@ -728,7 +801,18 @@ export default function PlaygroundPage() {
             </div>
             )}
 
-            {provider && (
+            {isCatalog && (
+              <div>
+                <p className="text-xs leading-relaxed text-ink-muted">
+                  Models served by ApiTradeX sellers. No key needed: each reply is paid from your{' '}
+                  balance.{' '}
+                  <a href="/app/billing" className="underline hover:text-ink">Add funds</a>
+                </p>
+                {keyStatus[CATALOG]?.error && <p className="mt-2 font-mono text-[11px] leading-snug text-rose-400">{keyStatus[CATALOG].error}</p>}
+              </div>
+            )}
+
+            {provider && !isCatalog && (
             <div>
               <div className="flex items-center justify-between">
                 <span className={label}>{provider.purchased ? 'Purchased key' : 'API key'}</span>
@@ -776,7 +860,7 @@ export default function PlaygroundPage() {
               <p className="mt-2 font-mono text-[10.5px] leading-snug text-ink-faint">
                 {provider?.purchased
                   ? 'Bought on the marketplace. Used here, the seller’s key stays on our server.'
-                  : 'Encrypted on our server and never sent back to your browser. Removed after 24h of inactivity.'}{' '}
+                  : 'Removed after 24h of inactivity.'}{' '}
                 {provider?.keysUrl && (
                   <a href={provider.keysUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-ink-muted hover:text-ink">
                     Get a key <ExternalLink className="h-2.5 w-2.5" />
@@ -871,7 +955,11 @@ export default function PlaygroundPage() {
                     {modelInfo.name !== modelInfo.id && <div>Name: <span className="text-ink-muted">{modelInfo.name}</span></div>}
                     {modelInfo.contextWindow && <div>Context: <span className="text-ink-muted">{formatTokens(modelInfo.contextWindow)} tokens</span></div>}
                     {modelInfo.ownedBy && <div>Owner: <span className="text-ink-muted">{modelInfo.ownedBy}</span></div>}
+                    {modelInfo.price && <div>Price per 1M tokens: <span className="text-ink-muted">${modelInfo.price.input} in · ${modelInfo.price.output} out</span></div>}
                   </div>
+                )}
+                {isCatalog && modelInfo && !modelInfo.live && (
+                  <p className="mt-2 text-xs leading-snug text-amber-400">No seller is serving this model right now, so messages will fail. Refresh the list to check again.</p>
                 )}
               </div>
             )}
@@ -912,7 +1000,10 @@ export default function PlaygroundPage() {
                       role="tab"
                       aria-selected={kind === id}
                       onClick={() => setKind(id)}
+                      disabled={isCatalog && id !== 'chat'}
+                      title={isCatalog && id !== 'chat' ? 'ApiTradeX models only chat' : undefined}
                       className={cn(
+                        'disabled:opacity-40 disabled:pointer-events-none',
                         'flex items-center gap-1.5 px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors',
                         kind === id ? 'bg-ink text-[#0a0a0a]' : 'text-ink-muted hover:text-ink',
                       )}
@@ -921,7 +1012,7 @@ export default function PlaygroundPage() {
                     </button>
                   ))}
                 </div>
-                <span className="order-last w-full min-w-0 truncate font-mono text-xs text-ink-muted sm:order-none sm:w-auto sm:flex-1">{activeModel ? `${provider?.label} / ${activeModel}` : 'Connect a key and pick a model'}</span>
+                <span className="order-last w-full min-w-0 truncate font-mono text-xs text-ink-muted sm:order-none sm:w-auto sm:flex-1">{activeModel ? `${provider?.label} / ${activeModel}` : isCatalog ? 'Pick a model' : 'Connect a key and pick a model'}</span>
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   <Button variant="ghost" size="sm" onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} disabled={!userId} aria-label="Saved chats">
                     <History className="h-3.5 w-3.5" /> <span className="hidden sm:inline">History</span>{chats.length ? ` (${chats.length})` : ''}
@@ -972,7 +1063,9 @@ export default function PlaygroundPage() {
               {!messages.length && (
                 <div className="h-full flex items-center justify-center text-center text-sm text-ink-faint">
                   {!activeModel
-                    ? kind === 'chat'
+                    ? isCatalog
+                      ? loadingModels ? 'Loading models…' : 'No models are available right now.'
+                      : kind === 'chat'
                       ? 'Add an API key in the setup panel to start chatting.'
                       : `Pick a ${kind} model in the setup panel. Not every key can make ${kind === 'image' ? 'images' : 'videos'}.`
                     : kind === 'image'
@@ -997,6 +1090,7 @@ export default function PlaygroundPage() {
                       <div className="border border-rose-500/40 bg-rose-500/5 px-3.5 py-2.5">
                         <div className="font-mono text-[11px] uppercase tracking-[0.06em] text-rose-400">API error{m.error.code ? ` · ${m.error.code}` : ''}</div>
                         <div className="mt-1 text-sm text-rose-200 break-words">{m.error.message}</div>
+                        {m.error.code === 'insufficient_balance' && <a href="/app/billing" className="mt-1.5 inline-block text-sm underline hover:text-ink">Add funds</a>}
                       </div>
                     ) : (
                       <>

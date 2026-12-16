@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
-import { HttpError, badRequest } from '../lib/errors.js';
+import { HttpError, badRequest, notFound } from '../lib/errors.js';
 import { microsToUsd, nullableMicrosToUsd, usdToMicros } from '../lib/money.js';
 import { parse } from '../middleware/error.js';
 import { requireOrg, requirePermission } from '../middleware/org.js';
@@ -14,18 +14,24 @@ import { clientIp } from '../services/sessions.js';
 import { logger } from '../lib/logger.js';
 import { randomBase62 } from '../lib/ids.js';
 import { sellerFeeBps } from '../lib/platformFee.js';
+import { confirmCryptoTopUp, createCryptoTopUp, createTopUp, openCryptoTopUp, serializeTopUp, TOP_UP_MAX_USD, TOP_UP_MIN_USD, topUpConfig, topUpPaymentId } from '../services/topUps.js';
+import { fulfilDodoPayment } from '../services/dodoPayments.js';
+import { SOLANA_TX_ID } from '../services/solanaUsdt.js';
 
 export const billingRouter = Router();
 
 billingRouter.use(requireOrg());
 
 billingRouter.get('/overview', requirePermission('billing:view'), async (req, res) => {
-  const org = await prisma.organization.findUniqueOrThrow({ where: { id: req.org!.id }, select: { balanceMicros: true, heldMicros: true, sellerBalanceMicros: true, platformFeeBps: true } });
+  const org = await prisma.organization.findUniqueOrThrow({ where: { id: req.org!.id }, select: { balanceMicros: true, heldMicros: true, sellerBalanceMicros: true, demoBalanceMicros: true, platformFeeBps: true } });
   const demoCredit = await prisma.billingTransaction.aggregate({ where: { orgId: req.org!.id, type: 'DEMO_CREDIT' }, _sum: { amountMicros: true } });
   res.json({
     balanceUsd: microsToUsd(org.balanceMicros),
     heldUsd: microsToUsd(org.heldMicros),
     sellerBalanceUsd: microsToUsd(org.sellerBalanceMicros),
+    /** Part of the balance that is demo credit, not money. */
+    demoBalanceUsd: microsToUsd(org.demoBalanceMicros),
+    topUps: { ...topUpConfig(), openCrypto: await openCryptoTopUp(req.org!.id) },
     demoCreditUsd: microsToUsd(demoCredit._sum.amountMicros),
     billingMode: env.BILLING_MODE,
     platformFeeBps: sellerFeeBps(org),
@@ -88,6 +94,70 @@ billingRouter.post(
     });
     await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'billing.demo_credit', ip: clientIp(req), metadata: { amountUsd } });
     res.status(201).json({ ok: true });
+  },
+);
+
+// ───────────── Top-ups (card, or USDT on Solana) ─────────────
+
+const topUpSchema = z.object({
+  amountUsd: z
+    .number()
+    .min(TOP_UP_MIN_USD, `The smallest top-up is $${TOP_UP_MIN_USD}`)
+    .max(TOP_UP_MAX_USD, `The largest top-up is $${TOP_UP_MAX_USD}`),
+  method: z.enum(['card', 'crypto']).default('card'),
+});
+const confirmSchema = z.object({ txId: z.string().trim().regex(SOLANA_TX_ID, 'That doesn’t look like a Solana transaction ID') });
+
+billingRouter.post(
+  '/topups',
+  requirePermission('billing:manage'),
+  rateLimit({ name: 'topup-create', windowSeconds: 3600, max: 10, key: userKey }),
+  async (req, res) => {
+    const { amountUsd, method } = parse(topUpSchema, req.body);
+    if (method === 'crypto') {
+      const created = await createCryptoTopUp({ orgId: req.org!.id, userId: req.auth!.user.id, amountCents: Math.round(amountUsd * 100) });
+      return res.status(201).json(created);
+    }
+    if (!topUpConfig().card) throw new HttpError(503, 'payment_not_configured', 'Card payments are not available yet.');
+    const { id, email, name } = req.auth!.user;
+    let result;
+    try {
+      result = await createTopUp({ orgId: req.org!.id, amountCents: Math.round(amountUsd * 100), user: { id, email, name } });
+    } catch (err) {
+      logger.error({ err }, 'top-up checkout failed');
+      throw new HttpError(502, 'payment_gateway_error', 'Could not start the card payment. Please try again.');
+    }
+    await audit({ orgId: req.org!.id, actorUserId: id, action: 'billing.topup.created', targetType: 'topup', targetId: result.topUpId, ip: clientIp(req), metadata: { amountUsd } });
+    res.status(201).json(result);
+  },
+);
+
+billingRouter.post(
+  '/topups/crypto/confirm',
+  requirePermission('billing:manage'),
+  rateLimit({ name: 'topup-confirm', windowSeconds: 600, max: 20, key: userKey }),
+  async (req, res) => {
+    const { txId } = parse(confirmSchema, req.body);
+    res.json({ topUp: serializeTopUp(await confirmCryptoTopUp(req.org!.id, txId)) });
+  },
+);
+
+// The buyer is back from Dodo: check the payment now instead of waiting for the webhook.
+billingRouter.post(
+  '/topups/:id/sync',
+  requirePermission('billing:view'),
+  rateLimit({ name: 'topup-sync', windowSeconds: 60, max: 30, key: userKey }),
+  async (req, res) => {
+    const where = { id: String(req.params.id), orgId: req.org!.id };
+    const topUp = await prisma.topUp.findFirst({ where });
+    if (!topUp) throw notFound('Top-up not found');
+    try {
+      const paymentId = await topUpPaymentId(topUp);
+      if (paymentId) await fulfilDodoPayment(paymentId);
+    } catch (err) {
+      logger.warn({ err, topUpId: topUp.id }, 'top-up sync failed');
+    }
+    res.json({ topUp: serializeTopUp(await prisma.topUp.findFirstOrThrow({ where })) });
   },
 );
 

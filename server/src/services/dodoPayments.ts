@@ -1,5 +1,6 @@
 /**
- * Dodo Payments — buyer checkout for the API key marketplace.
+ * Dodo Payments — buyer checkout for the API key marketplace, and the webhook
+ * for both key orders and balance top-ups (see topUps.ts).
  *
  * Flow:
  *  1. Buyer starts checkout → we create a PENDING order and a Dodo checkout
@@ -26,47 +27,11 @@ import { usdToMicros } from '../lib/money.js';
 import { platformFeeCentsFromPrice, sellerEarningCentsFromPrice } from '../lib/pricing.js';
 import { logger } from '../lib/logger.js';
 import { audit } from './audit.js';
+import { DodoError, dodoConfigured, dodoFetch, fetchDodoPayment, getDodoConfig, refundDodoPayment, type DodoPayment } from './dodoClient.js';
+import { creditTopUpPayment, findTopUpForPayment, markTopUpUnpaid, reverseTopUp } from './topUps.js';
 import { CheckoutRejected, deliverOrder, loadPurchasableListing } from './orderFulfilment.js';
 
-const BASE_URL = env.DODO_PAYMENTS_BASE_URL.replace(/\/+$/, '');
 const WEBHOOK_TOLERANCE_SECONDS = 300;
-
-export class DodoError extends Error {
-  constructor(message: string, readonly status?: number) {
-    super(message);
-  }
-}
-
-export function dodoConfigured(): boolean {
-  return Boolean(env.DODO_PAYMENTS_API_KEY && env.DODO_PAYMENTS_PRODUCT_ID && env.DODO_PAYMENTS_WEBHOOK_KEY);
-}
-
-export function getDodoConfig() {
-  return {
-    provider: 'dodo',
-    configured: dodoConfigured(),
-    mode: /live\./.test(BASE_URL) ? 'live' : 'test',
-  };
-}
-
-async function dodoFetch<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  if (!env.DODO_PAYMENTS_API_KEY) throw new DodoError('Dodo Payments is not configured');
-  const res = await fetch(`${BASE_URL}${path}`, {
-    method: init.method ?? 'GET',
-    headers: {
-      Authorization: `Bearer ${env.DODO_PAYMENTS_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    logger.error({ path, status: res.status, body: text.slice(0, 500) }, 'dodo api error');
-    throw new DodoError(`Dodo API ${path} failed with HTTP ${res.status}`, res.status);
-  }
-  return (await res.json()) as T;
-}
 
 // ───────────── Webhook signature (Standard Webhooks) ─────────────
 
@@ -104,7 +69,7 @@ interface DodoCheckoutSession {
   checkout_url: string | null;
 }
 
-export { CheckoutRejected };
+export { CheckoutRejected, dodoConfigured, getDodoConfig };
 
 export async function createDodoCheckout({
   listingId,
@@ -168,29 +133,6 @@ export async function createDodoCheckout({
 
 // ───────────── Payment verification + fulfilment ─────────────
 
-interface DodoPayment {
-  payment_id: string;
-  status: string | null;
-  total_amount: number;
-  currency: string;
-  checkout_session_id?: string | null;
-  metadata?: Record<string, unknown> | null;
-}
-
-export function fetchDodoPayment(paymentId: string): Promise<DodoPayment> {
-  return dodoFetch<DodoPayment>(`/payments/${encodeURIComponent(paymentId)}`);
-}
-
-async function refundDodoPayment(paymentId: string, reason: string): Promise<void> {
-  try {
-    await dodoFetch('/refunds', { method: 'POST', body: { payment_id: paymentId, reason } });
-    logger.warn({ paymentId, reason }, 'dodo payment auto-refunded');
-  } catch (err) {
-    // Money taken, nothing delivered, refund failed: needs a human.
-    logger.error({ err, paymentId, reason }, 'DODO AUTO-REFUND FAILED — refund manually in the Dodo dashboard');
-  }
-}
-
 /** Find our order for a Dodo payment using only server-controlled bindings. */
 async function orderForPayment(payment: DodoPayment) {
   const metaOrderId = typeof payment.metadata?.order_id === 'string' ? payment.metadata.order_id : null;
@@ -213,6 +155,9 @@ export type FulfilResult = 'paid' | 'already_paid' | 'not_succeeded' | 'refunded
 export async function fulfilDodoPayment(paymentId: string): Promise<FulfilResult> {
   const payment = await fetchDodoPayment(paymentId);
   if (payment.status !== 'succeeded') return 'not_succeeded';
+
+  const topUp = await findTopUpForPayment(payment);
+  if (topUp) return creditTopUpPayment(topUp, payment);
 
   const order = await orderForPayment(payment);
   if (!order) {
@@ -277,6 +222,8 @@ export async function handleDodoWebhook(event: DodoWebhookEvent): Promise<void> 
       if (!paymentId) return;
       // Re-fetch so a forged/stale status can't cancel a paid order.
       const payment = await fetchDodoPayment(paymentId);
+      const topUp = await findTopUpForPayment(payment);
+      if (topUp) return markTopUpUnpaid(topUp.id, event.type === 'payment.failed' ? 'FAILED' : 'CANCELLED');
       const order = await orderForPayment(payment);
       if (!order) return;
       await prisma.order.updateMany({
@@ -286,8 +233,15 @@ export async function handleDodoWebhook(event: DodoWebhookEvent): Promise<void> 
       return;
     }
 
+    // The cardholder got their money back through their bank. Key orders are handled by hand.
+    case 'dispute.accepted':
+    case 'dispute.lost':
+      if (paymentId) await reverseTopUp(paymentId, 'Card dispute');
+      return;
+
     case 'refund.succeeded': {
       if (!paymentId) return;
+      if (await reverseTopUp(paymentId, 'Refund', data.is_partial === true)) return;
       const order = await prisma.order.findUnique({ where: { dodoPaymentId: paymentId } });
       if (!order || order.status !== 'PAID') return;
       if (data.is_partial === true) {

@@ -46,6 +46,15 @@ export function feeSplit(costMicros: bigint, feeBps: number): { fee: bigint; sel
   return { fee, seller: costMicros - fee };
 }
 
+/**
+ * Split a charge between platform and seller. Demo credit is spent first and
+ * is not money, so neither side earns anything on that part.
+ */
+export function splitCharge(costMicros: bigint, demoBalanceMicros: bigint, feeBps: number): { demo: bigint; fee: bigint; seller: bigint } {
+  const demo = demoBalanceMicros > 0n ? minBig(demoBalanceMicros, costMicros) : 0n;
+  return { demo, ...feeSplit(costMicros - demo, feeBps) };
+}
+
 export function minBig(a: bigint, b: bigint): bigint {
   return a < b ? a : b;
 }

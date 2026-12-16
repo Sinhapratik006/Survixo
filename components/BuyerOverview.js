@@ -39,6 +39,9 @@ export default function BuyerOverview() {
           <p className="mt-1 font-mono text-2xl font-semibold text-slate-900 dark:text-white">
             {balance ? formatUsd(balance.balanceUsd) : balance === false ? '—' : '…'}
           </p>
+          {balance?.demoBalanceUsd > 0 && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">includes {formatUsd(balance.demoBalanceUsd)} demo credit, spent first</p>
+          )}
           {balance?.heldUsd > 0 && (
             <p className="text-xs text-slate-500 dark:text-slate-400">{formatUsd(balance.heldUsd)} held for requests in progress</p>
           )}
@@ -53,8 +56,9 @@ export default function BuyerOverview() {
           </Link>
         ))}
       </div>
-      <div className="mt-4">
-        <Link href="/app/keys"><Button size="sm">Get an API key</Button></Link>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Link href="/app/billing"><Button size="sm">Add funds</Button></Link>
+        <Link href="/app/keys"><Button size="sm" variant="outline">Get an API key</Button></Link>
       </div>
     </div>
   );

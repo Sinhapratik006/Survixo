@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sellerFeeBps } from '../../src/lib/platformFee.js';
-import { feeSplit, microsToUsd, tokenCostMicros, usdToMicros } from '../../src/lib/money.js';
+import { feeSplit, splitCharge, microsToUsd, tokenCostMicros, usdToMicros } from '../../src/lib/money.js';
 import { computeReliability, latencyComponent, wilsonLowerBound, RELIABILITY_MIN_SAMPLES } from '../../src/services/reliability.js';
 import { backoffMs } from '../../src/services/offerHealth.js';
 import { estimatePromptTokens, estimateTextTokens } from '../../src/routing/tokens.js';
@@ -24,6 +24,13 @@ describe('token cost accounting', () => {
     const { fee, seller } = feeSplit(1_000_003n, 500);
     expect(fee).toBe(50_000n);
     expect(seller + fee).toBe(1_000_003n);
+  });
+
+  it('pays sellers nothing for demo credit, which is spent first', () => {
+    expect(splitCharge(1_000n, 5_000n, 100)).toEqual({ demo: 1_000n, fee: 0n, seller: 0n });
+    expect(splitCharge(1_000n, 400n, 1_000)).toEqual({ demo: 400n, fee: 60n, seller: 540n });
+    expect(splitCharge(1_000n, 0n, 1_000)).toEqual({ demo: 0n, fee: 100n, seller: 900n });
+    expect(splitCharge(1_000n, -5n, 1_000)).toEqual({ demo: 0n, fee: 100n, seller: 900n });
   });
 
   it("uses a seller's agreed fee, including 0%, and the platform default otherwise", () => {

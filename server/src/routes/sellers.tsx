@@ -154,7 +154,8 @@ sellersRouter.post('/endpoints', requirePermission('seller:manage'), async (req,
   let baseUrl: string;
   let config: Record<string, unknown> | undefined;
   if (body.adapter === 'demo') {
-    if (!env.DEMO_MODE) throw new HttpError(403, 'demo_disabled', 'Demo endpoints are disabled on this server.');
+    // Demo endpoints return made-up answers, so a seller must never be paid for one.
+    if (!env.DEMO_MODE || req.auth!.user.role !== 'ADMIN') throw new HttpError(403, 'demo_disabled', 'Demo endpoints are not available.');
     const models = await prisma.model.findMany({ where: { apiSupported: true }, select: { id: true } });
     const dc = body.demoConfig ?? { latencyMinMs: 150, latencyMaxMs: 600, failureRate: 0 };
     config = { models: models.map((m) => m.id), latencyMs: [dc.latencyMinMs, Math.max(dc.latencyMinMs, dc.latencyMaxMs)], failureRate: dc.failureRate, arithmeticAccuracy: 0.85 };

@@ -222,7 +222,12 @@ describe('seller endpoints', () => {
   });
 
   it('supports demo endpoints only as clearly labelled synthetic supply', async () => {
-    const res = await seller.post('/api/sellers/endpoints', { name: 'Demo', adapter: 'demo', demoConfig: { latencyMinMs: 1, latencyMaxMs: 5, failureRate: 0 } });
+    const demo = { name: 'Demo', adapter: 'demo', demoConfig: { latencyMinMs: 1, latencyMaxMs: 5, failureRate: 0 } };
+    // Ordinary sellers must not be able to earn from made-up answers.
+    expect((await seller.post('/api/sellers/endpoints', demo)).status).toBe(403);
+    await prisma.user.update({ where: { email: seller.email }, data: { role: 'ADMIN' } });
+    const res = await seller.post('/api/sellers/endpoints', demo);
+    await prisma.user.update({ where: { email: seller.email }, data: { role: 'USER' } });
     expect(res.status).toBe(201);
     expect(res.body.endpoint).toMatchObject({ status: 'VERIFIED', baseUrl: 'demo://synthetic' });
     const offer = await seller.post('/api/sellers/offers', { endpointId: res.body.endpoint.id, modelId: 'mistral-7b-instruct-v0.3', upstreamModel: 'mistral-7b-instruct-v0.3', inputPriceUsd: 0.1, outputPriceUsd: 0.1 });

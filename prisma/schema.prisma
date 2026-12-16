@@ -105,6 +105,8 @@ model Organization {
   personal                Boolean         @default(false)
   balanceMicros           BigInt          @default(0)
   heldMicros              BigInt          @default(0)
+  /// Part of balanceMicros + heldMicros that is demo credit, not money. Spent first; sellers earn nothing on it.
+  demoBalanceMicros       BigInt          @default(0)
   sellerBalanceMicros     BigInt          @default(0)
   promptRetention         PromptRetention @default(NONE)
   requestLogRetentionDays Int             @default(90)
@@ -129,6 +131,7 @@ model Organization {
   servedRequests   InferenceRequest[]   @relation("SellerRequests")
   usageRecords     UsageRecord[]
   transactions     BillingTransaction[]
+  topUps           TopUp[]
   budgets          Budget[]
   payouts          Payout[]
   listings         MarketplaceListing[]
@@ -591,6 +594,31 @@ model BillingTransaction {
 
   @@unique([type, requestId])
   @@unique([type, paymentRef])
+  @@index([orgId, createdAt])
+}
+
+/// Payment that adds to a buyer's API balance. Credited once, after Dodo or the Solana blockchain confirms it.
+model TopUp {
+  id                String      @id @default(cuid())
+  orgId             String
+  userId            String? // Who paid
+  amountCents       Int
+  status            OrderStatus @default(PENDING)
+  /// Paid in Dodo's test mode: no real money, so it is credited as demo credit.
+  isTest            Boolean
+  dodoCheckoutId    String?     @unique
+  dodoPaymentId     String?     @unique
+  /// "card" (Dodo) or "usdt_solana"
+  method            String      @default("card")
+  /// Exact USDT due, 6 decimals. Its last digits tell top-ups apart.
+  cryptoAmountUnits BigInt?
+  cryptoTxId        String?     @unique
+  paidAt            DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
   @@index([orgId, createdAt])
 }
 

@@ -96,6 +96,9 @@ const schema = z
     CRYPTO_PAYMENTS_NETWORK: z.enum(['base', 'base-sepolia']).default('base-sepolia'),
     CRYPTO_PAYMENTS_RPC_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
     CRYPTO_PAYMENTS_CONFIRMATIONS: z.coerce.number().int().min(1).max(200).default(5),
+    // USDT on Solana, for API balance top-ups. Same wallet as components/ApiKeyPurchases.js.
+    SOLANA_USDT_RECEIVER: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/).default('5KTG3LaK18hv9u1qgvchhidnbtaHhBDGopyA6oDW4Sme'),
+    SOLANA_RPC_URL: z.string().url().default('https://api.mainnet-beta.solana.com'),
     CRYPTO_PAYMENTS_QUOTE_MINUTES: z.coerce.number().int().min(5).max(240).default(60),
   })
   .superRefine((v, ctx) => {
