@@ -82,6 +82,7 @@ const chatSchema = z
       .refine((m) => m[m.length - 1]!.role === 'user', 'The last message must be from the user'),
     maxTokens: z.number().int().min(1).max(32_000).default(1024),
     temperature: z.number().min(0).max(2).optional(),
+    topP: z.number().min(0).max(1).optional(),
   })
   .refine((v) => v.key || v.id, 'Choose a purchased key');
 
@@ -94,7 +95,7 @@ purchasedPlaygroundRouter.post('/chat', chatLimiter, async (req, res) => {
   try {
     const result = await a.adapter.chat(
       a.apiKey,
-      { model: body.model, messages: body.messages, system: body.system?.trim() || undefined, maxTokens: body.maxTokens, temperature: body.temperature },
+      { model: body.model, messages: body.messages, system: body.system?.trim() || undefined, maxTokens: body.maxTokens, temperature: body.temperature, topP: body.topP },
       t.signal,
     );
     const latencyMs = Date.now() - started;

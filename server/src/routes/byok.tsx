@@ -105,6 +105,7 @@ const chatSchema = z.object({
     .refine((m) => m[m.length - 1]!.role === 'user', 'The last message must be from the user'),
   maxTokens: z.number().int().min(1).max(32_000).default(1024),
   temperature: z.number().min(0).max(2).optional(),
+  topP: z.number().min(0).max(1).optional(),
 });
 
 /** One chat turn, sent straight to the provider with the user's own key. */
@@ -118,7 +119,7 @@ byokRouter.post('/chat', chatLimiter, async (req, res) => {
   const t = deadline(120_000);
   const started = Date.now();
   try {
-    const result = await p.chat(apiKey, { model: body.model, messages: body.messages, system: body.system?.trim() || undefined, maxTokens: body.maxTokens, temperature: body.temperature }, t.signal);
+    const result = await p.chat(apiKey, { model: body.model, messages: body.messages, system: body.system?.trim() || undefined, maxTokens: body.maxTokens, temperature: body.temperature, topP: body.topP }, t.signal);
     res.json({ ok: true, provider: p.id, requestedModel: body.model, latencyMs: Date.now() - started, ...result, cost: requestCost(result.model || body.model, result.usage) });
   } catch (err) {
     res.json({ ok: false, provider: p.id, requestedModel: body.model, latencyMs: Date.now() - started, error: errorBody(err) });

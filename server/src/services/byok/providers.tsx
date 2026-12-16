@@ -26,6 +26,7 @@ export interface ByokChatRequest {
   system?: string;
   maxTokens: number;
   temperature?: number;
+  topP?: number;
 }
 
 export interface ByokChatResult {
@@ -156,6 +157,12 @@ interface OpenAiCompatOptions {
   media?: (o: OpenAiCompatOptions) => MediaSupport | undefined;
 }
 
+/** OpenAI-style sampling parameters; anything the user left alone is not sent. */
+const sampling = (req: ByokChatRequest) => ({
+  ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+  ...(req.topP !== undefined ? { top_p: req.topP } : {}),
+});
+
 function openAiCompatible(o: OpenAiCompatOptions): ByokProvider {
   const auth = (apiKey: string) => ({ authorization: `Bearer ${apiKey}` });
   return {
@@ -181,7 +188,7 @@ function openAiCompatible(o: OpenAiCompatOptions): ByokProvider {
     },
     async chat(apiKey, req, signal) {
       const messages = [...(req.system ? [{ role: 'system', content: req.system }] : []), ...req.messages];
-      const extra = o.body ? o.body(req) : { max_tokens: req.maxTokens, ...(req.temperature !== undefined ? { temperature: req.temperature } : {}) };
+      const extra = o.body ? o.body(req) : { max_tokens: req.maxTokens, ...sampling(req) };
       const json = await requestJson(`${o.baseUrl}/chat/completions`, { method: 'POST', headers: auth(apiKey), body: { model: req.model, messages, stream: false, ...extra } }, signal);
       const choice = json?.choices?.[0];
       if (!choice) throw new ByokError('upstream', 'The provider returned no completion.');
@@ -299,7 +306,7 @@ async function downloadVideo(url: string, headers: Record<string, string>, signa
   }
 }
 
-/** OpenAI reasoning models (o-series, gpt-5) take max_completion_tokens and reject custom temperature. */
+/** OpenAI reasoning models (o-series, gpt-5) take max_completion_tokens and reject custom temperature and top_p. */
 const isOpenAiReasoning = (model: string) => /^(o\d|gpt-5)/.test(model);
 const OPENAI_NON_CHAT = /(embedding|tts|whisper|dall-e|realtime|audio|transcribe|image|moderation|search|instruct|codex|computer-use|deep-research|-pro\b|davinci|babbage)/;
 
@@ -312,7 +319,7 @@ const openai = openAiCompatible({
   filter: (m) => /^(gpt-|o\d|chatgpt-)/.test(m.id) && !OPENAI_NON_CHAT.test(m.id),
   body: (req) => ({
     max_completion_tokens: req.maxTokens,
-    ...(req.temperature !== undefined && !isOpenAiReasoning(req.model) ? { temperature: req.temperature } : {}),
+    ...(isOpenAiReasoning(req.model) ? {} : sampling(req)),
   }),
   media: (o) =>
     openAiMedia(o, {
@@ -433,7 +440,8 @@ const anthropic: ByokProvider = {
           max_tokens: req.maxTokens,
           messages: anthropicMessages(req.messages),
           ...(req.system ? { system: req.system } : {}),
-          ...(req.temperature !== undefined ? { temperature: Math.min(1, req.temperature) } : {}),
+          // Newer Claude models refuse temperature and top_p together: temperature wins.
+          ...(req.temperature !== undefined ? { temperature: Math.min(1, req.temperature) } : req.topP !== undefined ? { top_p: req.topP } : {}),
         },
       },
       signal,
@@ -557,7 +565,7 @@ const gemini: ByokProvider = {
         body: {
           contents: req.messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
           ...(req.system ? { systemInstruction: { parts: [{ text: req.system }] } } : {}),
-          generationConfig: { maxOutputTokens: req.maxTokens, ...(req.temperature !== undefined ? { temperature: req.temperature } : {}) },
+          generationConfig: { maxOutputTokens: req.maxTokens, ...(req.temperature !== undefined ? { temperature: req.temperature } : {}), ...(req.topP !== undefined ? { topP: req.topP } : {}) },
         },
       },
       signal,

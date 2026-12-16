@@ -3,12 +3,14 @@ import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import Button from '../../components/Button';
 import { cn } from '../../components/lib/cn.js';
-import { Eye, EyeOff, KeyRound, Send, Boxes, Trash2, RefreshCw, CheckCircle2, XCircle, Loader2, ExternalLink, Settings2, Unplug, ShoppingBag, MessageSquare, Image as ImageIcon, Clapperboard, History, Plus, X } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Send, Boxes, Trash2, RefreshCw, CheckCircle2, XCircle, Loader2, ExternalLink, Unplug, ShoppingBag, MessageSquare, Image as ImageIcon, Clapperboard, History, Plus, X } from 'lucide-react';
 import { chatTitle, deleteAllChats, deleteChat, fromStorage, getChat, getLastChatId, listChats, newId, saveChat, setLastChatId } from '../../lib/chatHistory.js';
 import { CopyButton, ImageResult, MessageContent, PreviewModal, VideoResult } from '../../components/PlaygroundContent.js';
 
 import { api, formatTokens } from '../../lib/api.js';
 import { readChatStream } from '../../lib/chatStream.js';
+import { numberOrDefault } from '../../lib/chatStats.js';
+import { ParametersPanel, PerformancePanel } from '../../components/PlaygroundPanels.js';
 
 /** Purchased marketplace keys appear as providers with this id prefix. */
 const PURCHASED = 'purchased:';
@@ -32,6 +34,9 @@ const KINDS = [
   ['image', 'Image', ImageIcon],
   ['video', 'Video', Clapperboard],
 ];
+
+/** Empty means the model's own default. */
+const DEFAULT_PARAMS = { system: '', temperature: '', topP: '', maxTokens: '1024' };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -138,6 +143,8 @@ function Meta({ m }) {
     m.usage && m.cost && ['Cost', m.cost.usd == null ? 'price unknown' : `~${formatUsd(m.cost.usd)}`],
     m.usage?.reasoningTokens && ['Reasoning', formatTokens(m.usage.reasoningTokens)],
     m.finishReason && ['Stop', m.finishReason],
+    m.params?.temperature != null && ['Temp', m.params.temperature],
+    m.params?.topP != null && ['Top P', m.params.topP],
   ].filter(Boolean);
   return (
     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10.5px] text-ink-faint">
@@ -165,10 +172,12 @@ export default function PlaygroundPage() {
   const [selectedModel, setSelectedModel] = useState({}); // providerId -> model id
   const [modelFilter, setModelFilter] = useState('');
   const [loadingModels, setLoadingModels] = useState(false);
-  const [system, setSystem] = useState('');
-  const [maxTokens, setMaxTokens] = useState(1024);
-  const [temperature, setTemperature] = useState('');
-  const [showSettings, setShowSettings] = useState(false);
+  const [params, setParams] = useState(DEFAULT_PARAMS);
+  const [showParams, setShowParams] = useState(true);
+  // On a phone the setup panel sits above the chat, so start with it short.
+  useEffect(() => {
+    if (window.innerWidth < 1024) setShowParams(false);
+  }, []);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -335,6 +344,17 @@ export default function PlaygroundPage() {
     if (isConnected && !models[providerId]) void refreshModels(providerId);
   }, [providerId, isConnected]);
 
+  // While nobody seems to serve the chosen catalog model, keep checking: a seller
+  // may come online, and the server's model list can be up to 20 seconds old.
+  const waitingForSeller = isCatalog && Boolean(modelInfo) && !(modelInfo.live && modelInfo.price);
+  useEffect(() => {
+    if (!waitingForSeller) return undefined;
+    const t = setInterval(() => {
+      if (!document.hidden) void refreshModels(CATALOG);
+    }, 20000);
+    return () => clearInterval(t);
+  }, [waitingForSeller]);
+
   // Image and video models are listed the first time Image or Video is chosen for a key.
   const loadMedia = async (id, force = false) => {
     if (!force && mediaModels[id]) return;
@@ -424,9 +444,14 @@ export default function PlaygroundPage() {
     setMessages((m) => [...m, { id: newId(), role: 'user', content: text }]);
     setDraft('');
     setSending(true);
-    const t = Number(temperature);
+    const sent = {
+      temperature: numberOrDefault(params.temperature, 0, 2),
+      topP: numberOrDefault(params.topP, 0.05, 1),
+      maxTokens: Math.round(numberOrDefault(params.maxTokens, 1, 32000) ?? 1024),
+    };
+    const system = params.system.trim();
     if (isCatalog) {
-      await sendToCatalog(history, temperature !== '' && Number.isFinite(t) ? t : undefined);
+      await sendToCatalog(history, system, sent);
       setSending(false);
       return;
     }
@@ -437,14 +462,13 @@ export default function PlaygroundPage() {
           ...(isPurchased ? { id: providerId.slice(PURCHASED.length) } : { provider: providerId }),
           model,
           messages: history,
-          ...(system.trim() ? { system } : {}),
-          maxTokens: Number(maxTokens) || 1024,
-          ...(temperature !== '' && Number.isFinite(t) ? { temperature: t } : {}),
+          ...(system ? { system } : {}),
+          ...sent,
         },
         { timeoutMs: 130000 },
       );
       const d = res.data;
-      const base = { providerLabel: provider?.label, model: d.model || d.requestedModel, latencyMs: d.latencyMs };
+      const base = { providerLabel: provider?.label, model: d.model || d.requestedModel, latencyMs: d.latencyMs, params: sent };
       if (d.keyUsage) setKeyUsage((s) => ({ ...s, [providerId]: d.keyUsage }));
       if (d.ok) setMessages((m) => [...m, { id: newId(), role: 'assistant', content: d.content || '(empty response)', reasoning: d.reasoning, usage: d.usage, cost: d.cost, finishReason: d.finishReason, ...base }]);
       else {
@@ -459,10 +483,11 @@ export default function PlaygroundPage() {
   };
 
   /** Chat with a catalog model. The reply is shown as it arrives. */
-  const sendToCatalog = async (history, temp) => {
+  const sendToCatalog = async (history, system, sent) => {
     const id = newId();
     const started = Date.now();
-    const base = { providerLabel: provider?.label, model };
+    const base = { providerLabel: provider?.label, model, params: sent };
+    let ttftMs = null;
     const show = (patch) =>
       setMessages((list) =>
         list.some((m) => m.id === id) ? list.map((m) => (m.id === id ? { ...m, ...patch } : m)) : [...list, { id, role: 'assistant', ...base, ...patch }],
@@ -472,23 +497,31 @@ export default function PlaygroundPage() {
         '/api/playground/chat',
         {
           model,
-          messages: [...(system.trim() ? [{ role: 'system', content: system }] : []), ...history],
-          max_tokens: Number(maxTokens) || 1024,
-          ...(temp !== undefined ? { temperature: temp } : {}),
+          messages: [...(system ? [{ role: 'system', content: system }] : []), ...history],
+          max_tokens: sent.maxTokens,
+          temperature: sent.temperature,
+          top_p: sent.topP,
           stream: true,
         },
         // Longer than the server's own limit, so the server's explanation is what the user sees.
         { responseType: 'stream', timeoutMs: 310000 },
       );
-      const r = await readChatStream(res.data, (content) => show({ content }));
+      const r = await readChatStream(res.data, (content) => {
+        ttftMs ??= Date.now() - started;
+        show({ content });
+      });
       if (r.error && !r.content) {
         show({ error: r.error, content: r.error.message });
         return;
       }
+      // A reply proves someone is serving the model, whatever the list said.
+      setModels((s) => ({ ...s, [CATALOG]: s[CATALOG]?.map((m) => (m.id === model ? { ...m, live: true } : m)) }));
       show({
         content: r.content || '(empty response)',
         finishReason: r.error ? 'interrupted, the reply is incomplete' : r.finishReason,
-        latencyMs: r.meta?.latency_ms ?? Date.now() - started,
+        // Timed here, like the first word, so it is what the user actually waited.
+        latencyMs: Date.now() - started,
+        ttftMs,
         ...(r.usage ? { usage: { inputTokens: r.usage.prompt_tokens, outputTokens: r.usage.completion_tokens } } : {}),
         ...(r.meta ? { cost: { usd: r.meta.cost_usd } } : {}),
       });
@@ -964,29 +997,19 @@ export default function PlaygroundPage() {
               </div>
             )}
 
-            <div>
-              <button type="button" onClick={() => setShowSettings((v) => !v)} className={cn(label, 'flex items-center gap-1.5 hover:text-ink')}>
-                <Settings2 className="h-3.5 w-3.5" /> Settings {showSettings ? '−' : '+'}
-              </button>
-              {showSettings && (
-                <div className="mt-3 space-y-3">
-                  <div>
-                    <span className={label}>System prompt</span>
-                    <textarea value={system} onChange={(e) => setSystem(e.target.value)} rows={3} maxLength={8000} placeholder="Optional" className={cn(field, 'mt-1.5 py-2 text-xs resize-y')} />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label>
-                      <span className={label}>Max tokens</span>
-                      <input type="number" min={1} max={32000} value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)} className={cn(field, 'mt-1.5 h-[34px] text-xs')} />
-                    </label>
-                    <label>
-                      <span className={label}>Temperature</span>
-                      <input type="number" min={0} max={2} step={0.1} value={temperature} onChange={(e) => setTemperature(e.target.value)} placeholder="Default" className={cn(field, 'mt-1.5 h-[34px] text-xs')} />
-                    </label>
-                  </div>
-                </div>
-              )}
-            </div>
+            {kind === 'chat' && (
+              <>
+                <ParametersPanel
+                  params={params}
+                  onChange={setParams}
+                  onReset={() => setParams(DEFAULT_PARAMS)}
+                  changed={Object.keys(DEFAULT_PARAMS).some((k) => params[k] !== DEFAULT_PARAMS[k])}
+                  open={showParams}
+                  onToggle={() => setShowParams((v) => !v)}
+                />
+                <PerformancePanel messages={messages} formatUsd={formatUsd} />
+              </>
+            )}
           </aside>
 
           {/* ── Chat ── */}
