@@ -749,7 +749,8 @@ export default function PlaygroundPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-5">
           {/* ── Setup panel ── */}
-          <aside className="min-w-0 border border-line-2 bg-[#0a0a0a] p-4 sm:p-5 space-y-5 self-start">
+          {/* On desktop the setup panel is as tall as the chat and scrolls on its own, so the chat never moves. */}
+          <aside className="min-w-0 border border-line-2 bg-[#0a0a0a] p-4 sm:p-5 space-y-5 self-start lg:self-stretch lg:h-[calc(100vh-220px)] lg:min-h-[480px] lg:overflow-y-auto lg:overscroll-contain">
             <div className="grid grid-cols-3 border border-line-2" role="tablist" aria-label="Key type">
               {[
                 ['catalog', 'ApiTradeX', Boxes],
