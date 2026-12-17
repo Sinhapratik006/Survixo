@@ -602,6 +602,9 @@ model TopUp {
   id                String      @id @default(cuid())
   orgId             String
   userId            String? // Who paid
+  /// Name and email of who paid, copied when the top-up starts.
+  name              String?
+  email             String?
   amountCents       Int
   status            OrderStatus @default(PENDING)
   /// Paid in Dodo's test mode: no real money, so it is credited as demo credit.
