@@ -16,7 +16,6 @@ import { randomBase62 } from '../lib/ids.js';
 import { sellerFeeBps } from '../lib/platformFee.js';
 import { confirmCryptoTopUp, createCryptoTopUp, createTopUp, openCryptoTopUp, serializeTopUp, TOP_UP_MAX_USD, TOP_UP_MIN_USD, topUpConfig, topUpPaymentId } from '../services/topUps.js';
 import { fulfilDodoPayment } from '../services/dodoPayments.js';
-import { SOLANA_TX_ID } from '../services/solanaUsdt.js';
 
 export const billingRouter = Router();
 
@@ -106,7 +105,15 @@ const topUpSchema = z.object({
     .max(TOP_UP_MAX_USD, `The largest top-up is $${TOP_UP_MAX_USD}`),
   method: z.enum(['card', 'crypto']).default('card'),
 });
-const confirmSchema = z.object({ txId: z.string().trim().regex(SOLANA_TX_ID, 'That doesn’t look like a Solana transaction ID') });
+// A Solana transaction ID, or an exchange's order or withdrawal ID.
+const confirmSchema = z.object({
+  txId: z
+    .string()
+    .trim()
+    .min(4, 'Paste the transaction ID or order ID')
+    .max(120, 'That ID is too long')
+    .regex(/^[\w\-.:#/]+$/, 'Paste only the ID, without spaces'),
+});
 
 billingRouter.post(
   '/topups',
@@ -114,12 +121,12 @@ billingRouter.post(
   rateLimit({ name: 'topup-create', windowSeconds: 3600, max: 10, key: userKey }),
   async (req, res) => {
     const { amountUsd, method } = parse(topUpSchema, req.body);
+    const { id, email, name } = req.auth!.user;
     if (method === 'crypto') {
-      const created = await createCryptoTopUp({ orgId: req.org!.id, userId: req.auth!.user.id, amountCents: Math.round(amountUsd * 100) });
+      const created = await createCryptoTopUp({ orgId: req.org!.id, user: { id, email, name }, amountCents: Math.round(amountUsd * 100) });
       return res.status(201).json(created);
     }
     if (!topUpConfig().card) throw new HttpError(503, 'payment_not_configured', 'Card payments are not available yet.');
-    const { id, email, name } = req.auth!.user;
     let result;
     try {
       result = await createTopUp({ orgId: req.org!.id, amountCents: Math.round(amountUsd * 100), user: { id, email, name } });
@@ -138,7 +145,7 @@ billingRouter.post(
   rateLimit({ name: 'topup-confirm', windowSeconds: 600, max: 20, key: userKey }),
   async (req, res) => {
     const { txId } = parse(confirmSchema, req.body);
-    res.json({ topUp: serializeTopUp(await confirmCryptoTopUp(req.org!.id, txId)) });
+    res.json({ topUp: serializeTopUp(await confirmCryptoTopUp(req.org!.id, txId, req.auth!.user.id)) });
   },
 );
 

@@ -23,7 +23,7 @@ import { prisma } from '../lib/prisma.js';
 import { applyCredit } from '../billing/ledger.js';
 import { audit } from './audit.js';
 import { DodoError, dodoConfigured, dodoFetch, getDodoConfig, refundDodoPayment, type DodoPayment } from './dodoClient.js';
-import { fetchSolanaTransaction, usdtReceived } from './solanaUsdt.js';
+import { fetchSolanaTransaction, recentUsdtTransactions, SOLANA_TX_ID, usdtReceived } from './solanaUsdt.js';
 
 export const TOP_UP_MIN_USD = 5;
 export const TOP_UP_MAX_USD = 500;
@@ -44,7 +44,7 @@ export async function createTopUp(input: {
   user: { id: string; email: string; name: string | null };
 }): Promise<{ topUpId: string; checkoutUrl: string }> {
   const topUp = await prisma.topUp.create({
-    data: { orgId: input.orgId, userId: input.user.id, amountCents: input.amountCents, isTest: getDodoConfig().mode !== 'live' },
+    data: { orgId: input.orgId, userId: input.user.id, name: input.user.name, email: input.user.email, amountCents: input.amountCents, isTest: getDodoConfig().mode !== 'live' },
   });
   try {
     const session = await dodoFetch<{ session_id: string; checkout_url: string | null }>('/checkouts', {
@@ -212,13 +212,13 @@ function paymentInstructions(t: TopUp) {
   };
 }
 
-export async function createCryptoTopUp(input: { orgId: string; userId: string; amountCents: number }) {
+export async function createCryptoTopUp(input: { orgId: string; user: { id: string; email: string; name: string | null }; amountCents: number }) {
   // Another open top-up may hold the same amount: pick different last digits.
   for (let attempt = 0; attempt < 10; attempt++) {
     const units = BigInt(input.amountCents) * BigInt(UNITS_PER_CENT) + BigInt(randomInt(1, UNITS_PER_CENT));
     if (await prisma.topUp.findFirst({ where: { cryptoAmountUnits: units, status: 'PENDING' }, select: { id: true } })) continue;
     const topUp = await prisma.topUp.create({
-      data: { orgId: input.orgId, userId: input.userId, amountCents: input.amountCents, isTest: false, method: METHOD_USDT, cryptoAmountUnits: units },
+      data: { orgId: input.orgId, userId: input.user.id, name: input.user.name, email: input.user.email, amountCents: input.amountCents, isTest: false, method: METHOD_USDT, cryptoAmountUnits: units },
     });
     return { topUpId: topUp.id, payment: paymentInstructions(topUp) };
   }
@@ -234,8 +234,63 @@ export async function openCryptoTopUp(orgId: string) {
   return topUp?.status === 'PENDING' ? paymentInstructions(topUp) : null;
 }
 
+/** Most recent transfers checked when the buyer gives an exchange order ID instead of a transaction ID. */
+const SEARCH_MAX_TRANSACTIONS = 25;
+
+const blockchainDown = () =>
+  new HttpError(503, 'blockchain_unavailable', 'We could not reach the Solana network. Your transfer is safe; please try again in a minute.');
+
+/**
+ * Credit a crypto top-up. `reference` is what the buyer pasted: a Solana
+ * transaction ID is checked directly; anything else (an exchange's order or
+ * withdrawal ID, which only the exchange knows) is kept for support, and the
+ * wallet's recent transfers are searched for the buyer's exact amount instead.
+ */
+export async function confirmCryptoTopUp(orgId: string, reference: string, userId?: string | null): Promise<TopUp> {
+  if (SOLANA_TX_ID.test(reference)) return confirmByTransaction(orgId, reference);
+  const topUp = await findTransferForOpenTopUp(orgId);
+  await audit({ orgId, actorUserId: userId ?? null, action: 'billing.topup.reference', targetType: 'topup', targetId: topUp.id, ip: 'user', metadata: { reference } });
+  return topUp;
+}
+
+/** Search the wallet's recent USDT transfers for the exact amount of one of this buyer's open top-ups. */
+async function findTransferForOpenTopUp(orgId: string): Promise<TopUp> {
+  const open = await prisma.topUp.findMany({
+    where: { orgId, method: METHOD_USDT, status: 'PENDING', createdAt: { gte: new Date(Date.now() - CRYPTO_OPEN_DAYS * 86_400_000) } },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!open.length) throw badRequest('You have no crypto top-up waiting. Choose an amount and press Pay with crypto first.', undefined, 'no_open_topup');
+  const since = Math.min(...open.map((t) => t.createdAt.getTime())) - CLOCK_SKEW_MS;
+
+  try {
+    const recent = (await recentUsdtTransactions(env.SOLANA_USDT_RECEIVER))
+      .filter((s) => !s.err && s.blockTime && s.blockTime * 1000 >= since)
+      .slice(0, SEARCH_MAX_TRANSACTIONS);
+    const used = new Set(
+      (await prisma.topUp.findMany({ where: { cryptoTxId: { in: recent.map((s) => s.signature) } }, select: { cryptoTxId: true } })).map((t) => t.cryptoTxId),
+    );
+    for (const s of recent) {
+      if (used.has(s.signature)) continue;
+      const tx = await fetchSolanaTransaction(s.signature);
+      if (!tx?.blockTime) continue;
+      const units = usdtReceived(tx, env.SOLANA_USDT_RECEIVER);
+      const match = open.find((t) => t.cryptoAmountUnits === units && t.createdAt.getTime() <= tx.blockTime! * 1000 + CLOCK_SKEW_MS);
+      if (match) return confirmByTransaction(orgId, s.signature);
+    }
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    logger.warn({ err }, 'solana search failed');
+    throw blockchainDown();
+  }
+  throw badRequest(
+    `We can’t see a payment of exactly ${formatUsdt(open[0]!.cryptoAmountUnits!)} USDT to our wallet yet. Exchanges can take a few minutes to send it, so please try again shortly. If it still doesn’t show, email founders@apitradex.com with your order ID.`,
+    undefined,
+    'payment_not_found',
+  );
+}
+
 /** Check a transfer on the blockchain and credit the top-up it pays. */
-export async function confirmCryptoTopUp(orgId: string, txId: string): Promise<TopUp> {
+async function confirmByTransaction(orgId: string, txId: string): Promise<TopUp> {
   const used = await prisma.topUp.findUnique({ where: { cryptoTxId: txId } });
   if (used?.orgId === orgId) return used; // Double click: already credited.
   if (used) throw badRequest('This transaction has already been used.', undefined, 'transaction_used');
@@ -245,7 +300,7 @@ export async function confirmCryptoTopUp(orgId: string, txId: string): Promise<T
     tx = await fetchSolanaTransaction(txId);
   } catch (err) {
     logger.warn({ err }, 'solana lookup failed');
-    throw new HttpError(503, 'blockchain_unavailable', 'We could not reach the Solana network. Your transfer is safe; please try again in a minute.');
+    throw blockchainDown();
   }
   if (!tx) throw badRequest('We can’t find this transaction yet. Transfers take about a minute to become final; check the ID and try again.', undefined, 'transaction_not_found');
 

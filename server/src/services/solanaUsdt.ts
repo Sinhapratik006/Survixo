@@ -28,23 +28,56 @@ export function usdtReceived(tx: SolanaTransaction, wallet: string): bigint {
   return gained > 0n ? gained : 0n;
 }
 
-/** Looks up a finalized transaction. Null when the network doesn't know it (yet). */
-export async function fetchSolanaTransaction(txId: string): Promise<SolanaTransaction | null> {
+class RpcError extends Error {
+  constructor(public code: number, message: string) {
+    super(`Solana RPC error ${code}: ${message}`);
+  }
+}
+
+async function rpc<T>(method: string, params: unknown[]): Promise<T | null> {
   const res = await fetch(env.SOLANA_RPC_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'getTransaction',
-      params: [txId, { encoding: 'json', commitment: 'finalized', maxSupportedTransactionVersion: 0 }],
-    }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`Solana RPC answered HTTP ${res.status}`);
-  const body = (await res.json()) as { result?: SolanaTransaction | null; error?: { code: number; message: string } };
-  // -32602: the ID has the right characters but isn't a valid signature.
-  if (body.error?.code === -32602) return null;
-  if (body.error) throw new Error(`Solana RPC error ${body.error.code}: ${body.error.message}`);
+  const body = (await res.json()) as { result?: T | null; error?: { code: number; message: string } };
+  if (body.error) throw new RpcError(body.error.code, body.error.message);
   return body.result ?? null;
+}
+
+/** Looks up a finalized transaction. Null when the network doesn't know it (yet). */
+export async function fetchSolanaTransaction(txId: string): Promise<SolanaTransaction | null> {
+  try {
+    return await rpc<SolanaTransaction>('getTransaction', [txId, { encoding: 'json', commitment: 'finalized', maxSupportedTransactionVersion: 0 }]);
+  } catch (err) {
+    // -32602: the ID has the right characters but isn't a valid signature.
+    if (err instanceof RpcError && err.code === -32602) return null;
+    throw err;
+  }
+}
+
+export interface SignatureInfo {
+  signature: string;
+  blockTime: number | null;
+  err: unknown;
+}
+
+/**
+ * Recent finalized transactions that moved USDT in or out of the wallet, newest
+ * first. USDT sits in separate token accounts owned by the wallet, so those are
+ * what is searched.
+ */
+export async function recentUsdtTransactions(wallet: string, limit = 100): Promise<SignatureInfo[]> {
+  const accounts = await rpc<{ value: Array<{ pubkey: string }> }>('getTokenAccountsByOwner', [
+    wallet,
+    { mint: USDT_MINT },
+    { encoding: 'jsonParsed', commitment: 'finalized' },
+  ]);
+  const all: SignatureInfo[] = [];
+  for (const { pubkey } of accounts?.value ?? []) {
+    all.push(...((await rpc<SignatureInfo[]>('getSignaturesForAddress', [pubkey, { limit, commitment: 'finalized' }])) ?? []));
+  }
+  return all.sort((a, b) => (b.blockTime ?? 0) - (a.blockTime ?? 0));
 }

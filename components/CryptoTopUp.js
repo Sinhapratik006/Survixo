@@ -66,8 +66,9 @@ export default function CryptoTopUp({ payment, onPaid, onBack }) {
       </p>
       <form onSubmit={confirm} className="space-y-3">
         <Input
-          label="2. Paste the transaction ID"
-          placeholder="From your wallet or exchange, after sending"
+          label="2. Paste the transaction ID or order ID"
+          placeholder="Transaction ID (hash), or your exchange's order or withdrawal ID"
+          helper="We find your payment on the blockchain by its exact amount, so an exchange order ID works too."
           value={txId}
           onChange={(e) => setTxId(e.target.value)}
           spellCheck={false}
