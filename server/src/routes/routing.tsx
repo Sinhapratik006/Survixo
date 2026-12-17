@@ -6,7 +6,7 @@ import { badRequest, notFound } from '../lib/errors.js';
 import { pricePerMToUsd, usdPerMToPrice } from '../lib/money.js';
 import { parse } from '../middleware/error.js';
 import { requireOrg, requirePermission } from '../middleware/org.js';
-import { ROUTING_MODES, nexovraOptions, simulateRouting } from '../services/inference.js';
+import { ROUTING_MODES, apitradexOptions, simulateRouting } from '../services/inference.js';
 import { audit } from '../services/audit.js';
 import { clientIp } from '../services/sessions.js';
 import { DEFAULT_POLICY } from '../routing/policy.js';
@@ -133,7 +133,7 @@ const simulateSchema = z.object({
   maxTokens: z.number().int().positive().max(200_000).optional(),
   promptTokens: z.number().int().positive().max(2_000_000).optional(),
   policyId: z.string().max(40).optional(),
-  overrides: nexovraOptions.optional(),
+  overrides: apitradexOptions.optional(),
 });
 
 /** Explain which offers would be selected - no request is sent or billed. */

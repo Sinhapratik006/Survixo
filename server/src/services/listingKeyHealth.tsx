@@ -215,7 +215,7 @@ function describeError(err: unknown): string {
 export function probeHeaders(apiKey: string, baseUrl?: string): Record<string, string> {
   const headers: Record<string, string> = {
     accept: 'application/json',
-    'user-agent': 'nexovra-keycheck/0.1',
+    'user-agent': 'apitradex-keycheck/0.1',
     authorization: `Bearer ${apiKey}`,
     'x-api-key': apiKey,
   };

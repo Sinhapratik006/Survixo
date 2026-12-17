@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { processWebhookDeliveries } from '../../src/services/webhookWorker.js';
 import { verifyWebhookSignature } from '../../src/security/webhookSignature.js';
 import { probeOffer } from '../../src/services/offerValidation.js';
-import { createApiKey, ledgerConsistent, prisma, resetDatabase, seedModels, signUp, v1, type Client } from './helpers.js';
+import { createApiKey, ledgerConsistent, prisma, resetDatabase, seedModels, signUp, v1, withoutDemoCredit, type Client } from './helpers.js';
 
 const UPSTREAM_KEY = 'sk-test-mock-123456';
 const MODEL = 'llama-3.3-70b-instruct';
@@ -91,6 +91,7 @@ beforeAll(async () => {
   upstream = await startMockUpstream();
   seller = await signUp();
   buyer = await signUp();
+  await withoutDemoCredit(buyer.orgId);
 });
 afterAll(async () => upstream.close());
 
@@ -165,10 +166,10 @@ describe('seller endpoints', () => {
     expect(res.status).toBe(200);
     expect(res.body.choices[0].message.content).toBe('Hello from mock');
     expect(res.body.usage).toEqual({ prompt_tokens: 11, completion_tokens: 3, total_tokens: 14 });
-    expect(res.body.nexovra.usage_estimated).toBe(false);
-    expect(res.body.nexovra.demo).toBe(false);
+    expect(res.body.apitradex.usage_estimated).toBe(false);
+    expect(res.body.apitradex.demo).toBe(false);
     // 11 * 0.2 + 3 * 0.3 = 3.1 micro-USD -> rounded up to 4 micros
-    expect(res.body.nexovra.cost_usd).toBeCloseTo(0.000004, 9);
+    expect(res.body.apitradex.cost_usd).toBeCloseTo(0.000004, 9);
 
     const stream = await v1(key.secret).post('/v1/chat/completions', { model: MODEL, stream: true, messages: [{ role: 'user', content: 'hi' }], max_tokens: 32 });
     const text = stream.text
@@ -208,12 +209,18 @@ describe('seller endpoints', () => {
   it('records payouts against seller earnings without overdrawing', async () => {
     const org = await prisma.organization.findUniqueOrThrow({ where: { id: seller.orgId } });
     expect(org.sellerBalanceMicros).toBeGreaterThan(0n);
+    // Payouts need a payout wallet that the team has verified.
+    expect((await seller.post('/api/sellers/payouts', { amountUsd: 25 })).body.error.code).toBe('payout_wallet_missing');
+    const wallet = { orgId: seller.orgId, walletAddress: '5KTG3LaK18hv9u1qgvchhidnbtaHhBDGopyA6oDW4Sme', network: 'SOLANA' as const };
+    await prisma.cryptoPayoutAccount.create({ data: wallet });
+    expect((await seller.post('/api/sellers/payouts', { amountUsd: 25 })).body.error.code).toBe('payout_wallet_unverified');
+    await prisma.cryptoPayoutAccount.update({ where: { orgId: seller.orgId }, data: { isVerified: true } });
     const tooMuch = await seller.post('/api/sellers/payouts', { amountUsd: 1000 });
     expect(tooMuch.status).toBe(400);
     expect(tooMuch.body.error.code).toBe('insufficient_seller_balance');
-    await prisma.organization.update({ where: { id: seller.orgId }, data: { sellerBalanceMicros: { increment: 5_000_000n } } });
-    await prisma.billingTransaction.create({ data: { orgId: seller.orgId, type: 'ADJUSTMENT', account: 'SELLER', amountMicros: 5_000_000n, description: 'test earnings' } });
-    const ok = await seller.post('/api/sellers/payouts', { amountUsd: 2, destination: 'test bank' });
+    await prisma.organization.update({ where: { id: seller.orgId }, data: { sellerBalanceMicros: { increment: 30_000_000n } } });
+    await prisma.billingTransaction.create({ data: { orgId: seller.orgId, type: 'ADJUSTMENT', account: 'SELLER', amountMicros: 30_000_000n, description: 'test earnings' } });
+    const ok = await seller.post('/api/sellers/payouts', { amountUsd: 25, destination: 'test bank' });
     expect(ok.status).toBe(201);
     expect(ok.body.payout.status).toBe('REQUESTED');
     const list = await seller.get('/api/sellers/payouts');
@@ -265,8 +272,8 @@ describe('webhooks', () => {
 
     expect(receiver.received.length).toBe(2);
     for (const r of receiver.received) {
-      expect(verifyWebhookSignature(secret, r.body, r.headers['nexovra-signature'] as string)).toBe(true);
-      expect(verifyWebhookSignature('whsec_wrong', r.body, r.headers['nexovra-signature'] as string)).toBe(false);
+      expect(verifyWebhookSignature(secret, r.body, r.headers['apitradex-signature'] as string)).toBe(true);
+      expect(verifyWebhookSignature('whsec_wrong', r.body, r.headers['apitradex-signature'] as string)).toBe(false);
     }
     const events = receiver.received.map((r) => JSON.parse(r.body).type).sort();
     expect(events).toEqual(['key.revoked', 'test.ping']);

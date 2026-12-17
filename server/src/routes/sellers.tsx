@@ -19,6 +19,7 @@ import { emitEvent } from '../services/events.js';
 import { clientIp } from '../services/sessions.js';
 import { messageAllAdmins } from '../services/adminNotify.js';
 import { isShowcasedModel } from '../services/showcase.js';
+import { invalidateCatalog } from '../services/catalog.js';
 
 export const sellersRouter = Router();
 sellersRouter.use(requireOrg());
@@ -235,6 +236,7 @@ sellersRouter.delete('/endpoints/:id', requirePermission('seller:manage'), async
     prisma.providerCredential.deleteMany({ where: { endpointId: endpoint.id } }),
     prisma.sellerEndpoint.update({ where: { id: endpoint.id }, data: { status: 'DISABLED', discoveredModels: [] } }),
   ]);
+  await invalidateCatalog();
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'seller.endpoint.disabled', targetType: 'endpoint', targetId: endpoint.id, ip: clientIp(req) });
   res.json({ ok: true });
 });
@@ -354,6 +356,7 @@ sellersRouter.patch('/offers/:id', requirePermission('seller:manage'), async (re
     },
     include: { model: { select: { name: true } }, endpoint: { select: { name: true, adapter: true } } },
   });
+  await invalidateCatalog();
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'seller.offer.updated', targetType: 'offer', targetId: offer.id, ip: clientIp(req), metadata: body as never });
   res.json({ offer: serializeOffer(updated) });
 });
@@ -374,6 +377,7 @@ sellersRouter.post('/offers/:id/activate', requirePermission('seller:manage'), a
   if (!offer.validatedAt) throw badRequest('Run validation successfully before activating this offer', undefined, 'offer_not_validated');
   if (!['DRAFT', 'PAUSED'].includes(offer.status)) throw badRequest(`Offers in status ${offer.status} cannot be activated`);
   const updated = await prisma.offer.update({ where: { id: offer.id }, data: { status: 'ACTIVE' }, include: { model: { select: { name: true } }, endpoint: { select: { name: true, adapter: true } } } });
+  await invalidateCatalog();
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'seller.offer.activated', targetType: 'offer', targetId: offer.id, ip: clientIp(req) });
   res.json({ offer: serializeOffer(updated) });
 });
@@ -382,6 +386,7 @@ sellersRouter.post('/offers/:id/pause', requirePermission('seller:manage'), asyn
   const offer = await ownedOffer(req, String(req.params.id));
   if (offer.status !== 'ACTIVE') throw badRequest('Only active offers can be paused');
   const updated = await prisma.offer.update({ where: { id: offer.id }, data: { status: 'PAUSED' }, include: { model: { select: { name: true } }, endpoint: { select: { name: true, adapter: true } } } });
+  await invalidateCatalog();
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'seller.offer.paused', targetType: 'offer', targetId: offer.id, ip: clientIp(req) });
   res.json({ offer: serializeOffer(updated) });
 });
@@ -389,6 +394,7 @@ sellersRouter.post('/offers/:id/pause', requirePermission('seller:manage'), asyn
 sellersRouter.delete('/offers/:id', requirePermission('seller:manage'), async (req, res) => {
   const offer = await ownedOffer(req, String(req.params.id));
   await prisma.offer.update({ where: { id: offer.id }, data: { status: 'ARCHIVED' } });
+  await invalidateCatalog();
   await audit({ orgId: req.org!.id, actorUserId: req.auth!.user.id, action: 'seller.offer.archived', targetType: 'offer', targetId: offer.id, ip: clientIp(req) });
   res.json({ ok: true });
 });

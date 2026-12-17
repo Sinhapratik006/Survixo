@@ -2,7 +2,7 @@ import { prisma } from '../lib/prisma.js';
 import { runChatCompletion } from './inference.js';
 
 export const ARITH_BENCHMARK = {
-  name: 'nexovra-arith-smoke',
+  name: 'apitradex-arith-smoke',
   version: '1.0.0',
   datasetDescription:
     '20 two-operand integer arithmetic questions (addition, subtraction, multiplication) generated deterministically from seed 42. Operands 2–99.',

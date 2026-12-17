@@ -23,5 +23,5 @@ export const REDACT_PATHS = [
 export const logger = pino({
   level: env.isTest ? 'silent' : env.LOG_LEVEL,
   redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
-  base: { service: 'nexovra-api' },
+  base: { service: 'apitradex-api' },
 });

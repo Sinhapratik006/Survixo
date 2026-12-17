@@ -149,6 +149,17 @@ export async function fund(orgId: string, usd: number) {
   await creditBalance({ orgId, amountMicros: BigInt(Math.round(usd * 1e6)), type: 'ADJUSTMENT', paymentRef: `test:${Math.random()}`, description: 'test funding' });
 }
 
+/**
+ * Swap the free sign-up credit for the same amount of real money. Demo credit is
+ * spent first and earns sellers nothing, which would hide seller earnings.
+ */
+export async function withoutDemoCredit(orgId: string) {
+  const { demoBalanceMicros } = await prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
+  if (demoBalanceMicros <= 0n) return;
+  await creditBalance({ orgId, amountMicros: -demoBalanceMicros, type: 'DEMO_CREDIT', paymentRef: `test:nodemo:${orgId}`, description: 'test: remove demo credit' });
+  await creditBalance({ orgId, amountMicros: demoBalanceMicros, type: 'ADJUSTMENT', paymentRef: `test:real:${orgId}`, description: 'test: same amount as real money' });
+}
+
 export async function ledgerConsistent(orgId: string) {
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
   const buyer = await prisma.billingTransaction.aggregate({ where: { orgId, account: 'BUYER' }, _sum: { amountMicros: true } });

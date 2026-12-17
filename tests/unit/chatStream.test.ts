@@ -20,7 +20,7 @@ it('joins pieces split anywhere, even inside a character', async () => {
   const seen: string[] = [];
   const all =
     text('Héllo ') + text('世界 👋') + event({ choices: [{ delta: {}, finish_reason: 'stop' }] }) +
-    event({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 5 }, nexovra: { cost_usd: 0.01 } }) + 'data: [DONE]\n\n';
+    event({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 5 }, apitradex: { cost_usd: 0.01 } }) + 'data: [DONE]\n\n';
   for (const size of [1, 7, 10_000]) {
     const r = await readChatStream(streamOf(all, size), (s: string) => seen.push(s));
     expect(r).toEqual({ content: 'Héllo 世界 👋', finishReason: 'stop', usage: { prompt_tokens: 3, completion_tokens: 5 }, meta: { cost_usd: 0.01 }, error: null });

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createApiKey, createDemoSeller, fund, ledgerConsistent, prisma, resetDatabase, seedModels, signUp, v1, type Client } from './helpers.js';
+import { createApiKey, createDemoSeller, fund, ledgerConsistent, prisma, resetDatabase, seedModels, signUp, v1, withoutDemoCredit, type Client } from './helpers.js';
 
 const MODEL = 'llama-3.1-8b-instruct';
 let buyer: Client;
@@ -13,6 +13,7 @@ beforeAll(async () => {
   cheapSellerOrg = (await createDemoSeller({ slug: 'cheap-seller', models: [MODEL, 'mistral-7b-instruct-v0.3'], inputPriceUsd: 0.05, outputPriceUsd: 0.08 })).org.id;
   pricierSellerOrg = (await createDemoSeller({ slug: 'pricier-seller', models: [MODEL], inputPriceUsd: 0.1, outputPriceUsd: 0.15 })).org.id;
   buyer = await signUp();
+  await withoutDemoCredit(buyer.orgId);
   key = await createApiKey(buyer);
 });
 
@@ -44,7 +45,7 @@ describe('API keys', () => {
     const ids = res.body.data.map((m: { id: string }) => m.id);
     expect(ids).toContain(MODEL);
     expect(ids).not.toContain('flux-1-schnell');
-    expect(res.body.data[0]).toHaveProperty('nexovra.capabilities');
+    expect(res.body.data[0]).toHaveProperty('apitradex.capabilities');
   });
 });
 
@@ -56,11 +57,11 @@ describe('chat completions, routing and billing', () => {
     expect(res.status).toBe(200);
     expect(res.body.object).toBe('chat.completion');
     expect(res.body.choices[0].message.content).toMatch(/Demo response/);
-    expect(res.body.nexovra.seller).toBe('Seller cheap-seller');
-    expect(res.body.nexovra.routing_reason).toMatch(/lowest estimated cost/);
-    expect(res.headers['x-nexovra-request-id']).toBe(res.body.nexovra.request_id);
+    expect(res.body.apitradex.seller).toBe('Seller cheap-seller');
+    expect(res.body.apitradex.routing_reason).toMatch(/lowest estimated cost/);
+    expect(res.headers['x-apitradex-request-id']).toBe(res.body.apitradex.request_id);
 
-    const reqRow = await prisma.inferenceRequest.findUniqueOrThrow({ where: { id: res.body.nexovra.request_id } });
+    const reqRow = await prisma.inferenceRequest.findUniqueOrThrow({ where: { id: res.body.apitradex.request_id } });
     expect(reqRow.status).toBe('SUCCESS');
     expect(reqRow.inputTokens).toBe(res.body.usage.prompt_tokens);
     const after = await prisma.organization.findUniqueOrThrow({ where: { id: buyer.orgId } });
@@ -79,7 +80,7 @@ describe('chat completions, routing and billing', () => {
 
   it('exposes a request trace with the routing decision and attempts', async () => {
     const res = await v1(key.secret).post('/v1/chat/completions', { model: MODEL, messages: [{ role: 'user', content: 'trace me' }], max_tokens: 16 });
-    const trace = await v1(key.secret).get(`/v1/requests/${res.body.nexovra.request_id}`);
+    const trace = await v1(key.secret).get(`/v1/requests/${res.body.apitradex.request_id}`);
     expect(trace.status).toBe(200);
     expect(trace.body.trace.ranked.length).toBe(2);
     expect(trace.body.trace.explanation).toMatch(/Selected/);
@@ -95,7 +96,7 @@ describe('chat completions, routing and billing', () => {
     expect(events[events.length - 1]).toBe('[DONE]');
     const usageChunk = JSON.parse(events[events.length - 2]!);
     expect(usageChunk.usage.completion_tokens).toBeGreaterThan(0);
-    expect(usageChunk.nexovra.cost_usd).toBeGreaterThan(0);
+    expect(usageChunk.apitradex.cost_usd).toBeGreaterThan(0);
     const text = events
       .slice(0, -2)
       .map((e) => JSON.parse(e).choices?.[0]?.delta?.content ?? '')
@@ -107,12 +108,12 @@ describe('chat completions, routing and billing', () => {
   it('honours routing mode overrides via header and preferred providers', async () => {
     const res = await v1(key.secret).post(
       '/v1/chat/completions',
-      { model: MODEL, messages: [{ role: 'user', content: 'hi' }], max_tokens: 16, nexovra: { preferred_providers: ['pricier-seller'] } },
-      { 'x-nexovra-routing': 'preferred-provider' },
+      { model: MODEL, messages: [{ role: 'user', content: 'hi' }], max_tokens: 16, apitradex: { preferred_providers: ['pricier-seller'] } },
+      { 'x-apitradex-routing': 'preferred-provider' },
     );
     expect(res.status).toBe(200);
-    expect(res.body.nexovra.routing_mode).toBe('PREFERRED_PROVIDER');
-    expect(res.body.nexovra.seller).toBe('Seller pricier-seller');
+    expect(res.body.apitradex.routing_mode).toBe('PREFERRED_PROVIDER');
+    expect(res.body.apitradex.seller).toBe('Seller pricier-seller');
   });
 
   it('returns clear errors instead of routing to incompatible offers', async () => {
@@ -155,17 +156,17 @@ describe('chat completions, routing and billing', () => {
       model: MODEL,
       messages: [{ role: 'user', content: 'Write a very long essay about routing.' }],
       max_tokens: 4000,
-      nexovra: { max_cost_usd: 0.00002 },
+      apitradex: { max_cost_usd: 0.00002 },
     });
     expect(res.status).toBe(200);
-    expect(res.body.nexovra.cost_usd).toBeLessThanOrEqual(0.00002);
-    const tooLow = await v1(key.secret).post('/v1/chat/completions', { model: MODEL, messages: [{ role: 'user', content: 'x'.repeat(4000) }], nexovra: { max_cost_usd: 0.0000001 } });
+    expect(res.body.apitradex.cost_usd).toBeLessThanOrEqual(0.00002);
+    const tooLow = await v1(key.secret).post('/v1/chat/completions', { model: MODEL, messages: [{ role: 'user', content: 'x'.repeat(4000) }], apitradex: { max_cost_usd: 0.0000001 } });
     expect(tooLow.status).toBe(402);
     expect(tooLow.body.error.code).toBe('max_cost_too_low');
   });
 
   it('supports model "auto" with required capabilities', async () => {
-    const res = await v1(key.secret).post('/v1/chat/completions', { model: 'auto', messages: [{ role: 'user', content: 'hi' }], max_tokens: 16, nexovra: { routing_mode: 'lowest_cost' } });
+    const res = await v1(key.secret).post('/v1/chat/completions', { model: 'auto', messages: [{ role: 'user', content: 'hi' }], max_tokens: 16, apitradex: { routing_mode: 'lowest_cost' } });
     expect(res.status).toBe(200);
     expect(['llama-3.1-8b-instruct', 'mistral-7b-instruct-v0.3']).toContain(res.body.model);
   });
@@ -177,7 +178,7 @@ describe('chat completions, routing and billing', () => {
     expect(first.status).toBe(200);
     expect(second.status).toBe(409);
     expect(second.body.error.code).toBe('idempotency_conflict');
-    expect(await prisma.billingTransaction.count({ where: { requestId: first.body.nexovra.request_id, type: 'USAGE_DEBIT' } })).toBe(1);
+    expect(await prisma.billingTransaction.count({ where: { requestId: first.body.apitradex.request_id, type: 'USAGE_DEBIT' } })).toBe(1);
   });
 
   it('handles concurrent duplicates without errors or stranded holds', async () => {
@@ -196,12 +197,12 @@ describe('failover and failures', () => {
     const flaky = await createDemoSeller({ slug: 'flaky-seller', models: [MODEL], inputPriceUsd: 0.01, outputPriceUsd: 0.01, failureRate: 1 });
     const res = await v1(key.secret).post('/v1/chat/completions', { model: MODEL, messages: [{ role: 'user', content: 'failover' }], max_tokens: 16 });
     expect(res.status).toBe(200);
-    expect(res.body.nexovra.retries).toBe(1);
-    expect(res.body.nexovra.seller).not.toBe('Seller flaky-seller');
-    const attempts = await prisma.requestAttempt.findMany({ where: { requestId: res.body.nexovra.request_id }, orderBy: { attempt: 'asc' } });
+    expect(res.body.apitradex.retries).toBe(1);
+    expect(res.body.apitradex.seller).not.toBe('Seller flaky-seller');
+    const attempts = await prisma.requestAttempt.findMany({ where: { requestId: res.body.apitradex.request_id }, orderBy: { attempt: 'asc' } });
     expect(attempts.map((a) => a.ok)).toEqual([false, true]);
     expect(attempts[0]!.offerId).toBe(flaky.offers[0]!.id);
-    expect(await prisma.billingTransaction.count({ where: { requestId: res.body.nexovra.request_id } })).toBe(2); // buyer debit + seller earning
+    expect(await prisma.billingTransaction.count({ where: { requestId: res.body.apitradex.request_id } })).toBe(2); // buyer debit + seller earning
     const offer = await prisma.offer.findUniqueOrThrow({ where: { id: flaky.offers[0]!.id } });
     expect(offer.healthStatus).toBe('UNHEALTHY');
     expect(offer.unhealthyUntil!.getTime()).toBeGreaterThan(Date.now());
@@ -352,7 +353,7 @@ describe('usage reporting and accounting consistency', () => {
   it('playground uses the same pipeline with session auth', async () => {
     const res = await buyer.post('/api/playground/chat', { model: MODEL, messages: [{ role: 'user', content: 'from the playground' }], max_tokens: 16 });
     expect(res.status).toBe(200);
-    const row = await prisma.inferenceRequest.findUniqueOrThrow({ where: { id: res.body.nexovra.request_id } });
+    const row = await prisma.inferenceRequest.findUniqueOrThrow({ where: { id: res.body.apitradex.request_id } });
     expect(row.source).toBe('PLAYGROUND');
     expect(row.apiKeyId).toBeNull();
   });

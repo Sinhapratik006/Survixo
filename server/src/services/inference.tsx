@@ -42,7 +42,7 @@ const routingModeInput = z
   .transform((v) => v.toUpperCase().replace(/-/g, '_'))
   .pipe(z.enum(ROUTING_MODES));
 
-export const nexovraOptions = z
+export const apitradexOptions = z
   .object({
     routing_mode: routingModeInput.optional(),
     policy_id: z.string().max(64).optional(),
@@ -76,7 +76,9 @@ export const chatRequestSchema = z
     tool_choice: z.unknown().optional(),
     response_format: z.object({ type: z.enum(['text', 'json_object', 'json_schema']) }).passthrough().optional(),
     user: z.string().max(256).optional(),
-    nexovra: nexovraOptions.optional(),
+    apitradex: apitradexOptions.optional(),
+    /** Old name for `apitradex`, still accepted. */
+    nexovra: apitradexOptions.optional(),
   })
   .passthrough();
 
@@ -156,7 +158,7 @@ const MIN_OUTPUT_TOKENS_UNDER_CAP = 16;
 // ───────────────────────────── Helpers ─────────────────────────────
 
 function deriveRequirements(body: ChatRequestBody) {
-  const caps = new Set<string>(['chat', ...(body.nexovra?.required_capabilities ?? [])]);
+  const caps = new Set<string>(['chat', ...((body.apitradex ?? body.nexovra)?.required_capabilities ?? [])]);
   if (body.stream) caps.add('streaming');
   if (body.tools?.length) caps.add('tools');
   if (body.response_format && body.response_format.type !== 'text') caps.add('json_mode');
@@ -245,7 +247,7 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
   if (body.n !== undefined && body.n !== 1) throw new InferenceError(400, 'unsupported_parameter', 'Only n=1 is supported.');
   if (Boolean(body.stream) !== Boolean(sink)) throw new InferenceError(400, 'invalid_request', 'Streaming transport mismatch.');
 
-  const opts = { ...(body.nexovra ?? {}) };
+  const opts = { ...(body.apitradex ?? body.nexovra ?? {}) };
   if (!opts.routing_mode && ctx.headerRoutingMode) {
     const m = routingModeInput.safeParse(ctx.headerRoutingMode);
     if (!m.success) throw new InferenceError(400, 'invalid_routing_mode', `Unknown routing mode "${ctx.headerRoutingMode}".`);
@@ -485,7 +487,7 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
           if (!streamStarted && (chunk.content || chunk.toolCalls || chunk.finishReason)) {
             streamStarted = true;
             ttftMs = Date.now() - attemptStart;
-            sink.start({ 'x-nexovra-request-id': id, 'x-nexovra-offer-id': c.offerId });
+            sink.start({ 'x-apitradex-request-id': id, 'x-apitradex-offer-id': c.offerId });
             sink.send({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] });
           }
           if (chunk.content) {
@@ -558,7 +560,7 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
       const usageOut = { prompt_tokens: inputTokens, completion_tokens: outputTokens, total_tokens: inputTokens + outputTokens };
 
       if (sink) {
-        sink.send({ id: `chatcmpl-${id}`, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: c.modelId, choices: [], usage: usageOut, nexovra: meta });
+        sink.send({ id: `chatcmpl-${id}`, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: c.modelId, choices: [], usage: usageOut, apitradex: meta });
         sink.send('[DONE]');
         sink.end();
         return null;
@@ -581,7 +583,7 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
             },
           ],
           usage: usageOut,
-          nexovra: meta,
+          apitradex: meta,
         },
       };
     } catch (err) {
@@ -695,7 +697,7 @@ function summarizeConstraints(k: ReturnType<typeof mergeConstraints>) {
 }
 
 /** Dry-run routing for the UI and `/api/routing/simulate`: no request is sent or billed. */
-export async function simulateRouting(orgId: string, input: { model: string; stream?: boolean; maxTokens?: number; promptTokens?: number; policyId?: string; overrides?: z.infer<typeof nexovraOptions> }) {
+export async function simulateRouting(orgId: string, input: { model: string; stream?: boolean; maxTokens?: number; promptTokens?: number; policyId?: string; overrides?: z.infer<typeof apitradexOptions> }) {
   const policy = await resolvePolicy(orgId, null, input.policyId);
   const resolved = await resolveModels(input.model);
   const caps = new Set(['chat', ...(input.overrides?.required_capabilities ?? [])]);

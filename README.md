@@ -41,7 +41,7 @@ npm run db:seed -- --traffic  # demo catalog, demo sellers, demo buyer, demo tra
 npm run dev                   # API on :8787, web app on http://localhost:5173
 ```
 
-Sign in at <http://localhost:5173/login> as `demo@nexovra.local` / `demo-password-123` (created by the seed in demo mode only), or create your own account.
+Sign in at <http://localhost:5173/login> as `demo@apitradex.local` / `demo-password-123` (created by the seed in demo mode only), or create your own account.
 
 Generate the secrets on Windows/macOS/Linux:
 
@@ -53,20 +53,20 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"     
 Make a first API request (create a key in **Dashboard → API keys**):
 
 ```bash
-export NEXOVRA_API_KEY=nxv_...
+export APITRADEX_API_KEY=nxv_...
 curl http://localhost:5173/v1/chat/completions \
-  -H "Authorization: Bearer $NEXOVRA_API_KEY" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $APITRADEX_API_KEY" -H "Content-Type: application/json" \
   -d '{"model":"llama-3.1-8b-instruct","messages":[{"role":"user","content":"Hello"}],"max_tokens":64}'
 ```
 
 ```python
 from openai import OpenAI
 import os
-client = OpenAI(base_url="http://localhost:5173/v1", api_key=os.environ["NEXOVRA_API_KEY"])
+client = OpenAI(base_url="http://localhost:5173/v1", api_key=os.environ["APITRADEX_API_KEY"])
 r = client.chat.completions.create(
     model="llama-3.1-8b-instruct",
     messages=[{"role": "user", "content": "Hello"}],
-    extra_body={"nexovra": {"routing_mode": "balanced", "max_cost_usd": 0.01}},
+    extra_body={"apitradex": {"routing_mode": "balanced", "max_cost_usd": 0.01}},
 )
 print(r.choices[0].message.content)
 ```
@@ -101,7 +101,7 @@ Background workers (same process): webhook delivery · recovery probes · retent
 
 **Inference request lifecycle** (`server/src/services/inference.ts`):
 
-1. Validate the OpenAI-style body plus the optional `nexovra` extension (routing mode, max cost, min discount, latency, reliability, quality, provider allow/block lists, required capabilities, task id).
+1. Validate the OpenAI-style body plus the optional `apitradex` extension (routing mode, max cost, min discount, latency, reliability, quality, provider allow/block lists, required capabilities, task id).
 2. Resolve the policy (`policy_id` → project policy → org default → platform default). Per-request overrides can only tighten limits.
 3. Resolve the model (or `auto`). Derive the required capabilities: streaming, tools, vision, JSON mode, input modalities.
 4. **Routing engine** (`server/src/routing/engine.ts`, pure and unit-tested). It filters by status, verification, validation, health, capabilities, adapter features, context window, price caps, minimum discount, latency, reliability, quality, allow/block lists, concurrency, RPM and seller daily caps. It then ranks by mode: lowest cost, balanced, quality-first, preferred provider, or custom weights. Every rejection keeps a reason.
@@ -202,13 +202,13 @@ OpenAI-compatible API (`Authorization: Bearer nxv_...`):
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /v1/models`, `GET /v1/models/:id` | API-supported models, with capabilities and prices in a `nexovra` field |
-| `POST /v1/chat/completions` | Chat completions, streaming (SSE) or not. Optional `nexovra` body field, `Idempotency-Key`, `X-Nexovra-Routing`, `X-Min-Discount`, `X-Nexovra-Task-Id` headers |
+| `GET /v1/models`, `GET /v1/models/:id` | API-supported models, with capabilities and prices in a `apitradex` field |
+| `POST /v1/chat/completions` | Chat completions, streaming (SSE) or not. Optional `apitradex` body field, `Idempotency-Key`, `X-ApiTradeX-Routing`, `X-Min-Discount`, `X-ApiTradeX-Task-Id` headers |
 | `GET /v1/usage?days=` | Usage for the calling key |
 | `GET /v1/balance` | Balance, holds and key spend |
 | `GET /v1/requests/:id` | Request trace (routing decision and attempts) for requests made with the key |
 
-Responses include `nexovra: { request_id, seller, cost_usd, baseline_cost_usd, estimated_savings_usd, routing_mode, routing_reason, retries, usage_estimated, demo, latency_ms }`, plus `x-nexovra-request-id` and `x-nexovra-cost-usd` headers. Errors use the OpenAI error envelope with stable codes (`model_not_found`, `no_eligible_offer`, `insufficient_balance`, `daily_budget_exceeded`, `idempotency_conflict`, `upstream_unavailable`, …). The full reference is in the in-app docs at `/docs`.
+Responses include `apitradex: { request_id, seller, cost_usd, baseline_cost_usd, estimated_savings_usd, routing_mode, routing_reason, retries, usage_estimated, demo, latency_ms }`, plus `x-apitradex-request-id` and `x-apitradex-cost-usd` headers. Errors use the OpenAI error envelope with stable codes (`model_not_found`, `no_eligible_offer`, `insufficient_balance`, `daily_budget_exceeded`, `idempotency_conflict`, `upstream_unavailable`, …). The full reference is in the in-app docs at `/docs`.
 
 `/api/*` is the web app's API (cookie session + CSRF). It is not a public contract.
 
@@ -226,7 +226,7 @@ Responses include `nexovra: { request_id, seller, cost_usd, baseline_cost_usd, e
 - **Secrets at rest**: seller credentials and webhook secrets use envelope encryption (per-secret AES-256-GCM data key, wrapped by the master key, bound to the record with AAD). Swap in a KMS for production.
 - **Logging**: pino with redaction of auth headers, cookies, keys and prompts. Upstream errors are sanitized before reaching buyers (no URLs, IPs or keys).
 - **Data retention**: prompts and completions are **not stored by default**. Organizations can opt in to secret-redacted prompt retention for 7 or 30 days (used for replay). Request metadata retention is configurable (7–365 days). Account and organization deletion are available.
-- **Webhooks**: `Nexovra-Signature: t=…,v1=HMAC-SHA256(secret, "t.body")` with a 5-minute tolerance. Deliveries are claimed with `SKIP LOCKED` and retried with backoff (30 s → 6 h).
+- **Webhooks**: `ApiTradeX-Signature: t=…,v1=HMAC-SHA256(secret, "t.body")` with a 5-minute tolerance. Deliveries are claimed with `SKIP LOCKED` and retried with backoff (30 s → 6 h).
 
 ---
 

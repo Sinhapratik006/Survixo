@@ -1,6 +1,6 @@
 import { hmacHex, safeEqual } from './crypto.js';
 
-export const SIGNATURE_HEADER = 'nexovra-signature';
+export const SIGNATURE_HEADER = 'apitradex-signature';
 export const DEFAULT_TOLERANCE_SECONDS = 300;
 
 /**

@@ -192,7 +192,7 @@ export async function seedTraffic(orgId: string) {
       const job = jobs.shift();
       if (!job) return;
       try {
-        await runChatCompletion({ orgId, source: 'SEED' }, { model: job.model, messages: [{ role: 'user', content: job.prompt }], max_tokens: 200, nexovra: { routing_mode: job.mode } });
+        await runChatCompletion({ orgId, source: 'SEED' }, { model: job.model, messages: [{ role: 'user', content: job.prompt }], max_tokens: 200, apitradex: { routing_mode: job.mode } });
       } catch {
         /* failures are recorded in the request log */
       }

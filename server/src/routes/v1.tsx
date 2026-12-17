@@ -30,7 +30,7 @@ function toOpenAiModel(m: CatalogModel) {
     object: 'model',
     created: 0,
     owned_by: m.provider.id,
-    nexovra: {
+    apitradex: {
       name: m.name,
       context_window: m.contextWindow,
       max_output_tokens: m.maxOutputTokens,
@@ -64,9 +64,9 @@ v1Router.post('/chat/completions', async (req, res) => {
     apiKey: { id: key.id, spendLimitMicros: key.spendLimitMicros, spentMicros: key.spentMicros, projectId: key.projectId },
     source: 'API' as const,
     idempotencyKey: req.get('idempotency-key')?.slice(0, 200) ?? null,
-    headerRoutingMode: req.get('x-nexovra-routing') ?? null,
+    headerRoutingMode: req.get('x-apitradex-routing') ?? req.get('x-nexovra-routing') ?? null,
     headerMinDiscount: req.get('x-min-discount') ?? null,
-    headerTaskId: req.get('x-nexovra-task-id')?.slice(0, 128) ?? null,
+    headerTaskId: (req.get('x-apitradex-task-id') ?? req.get('x-nexovra-task-id'))?.slice(0, 128) ?? null,
   };
   if (req.body?.stream === true) {
     const sink = createSseSink(req, res);
@@ -82,8 +82,8 @@ v1Router.post('/chat/completions', async (req, res) => {
     return;
   }
   const result = await runChatCompletion(ctx, req.body);
-  res.setHeader('x-nexovra-request-id', result!.requestId);
-  res.setHeader('x-nexovra-cost-usd', result!.meta.cost_usd.toFixed(6));
+  res.setHeader('x-apitradex-request-id', result!.requestId);
+  res.setHeader('x-apitradex-cost-usd', result!.meta.cost_usd.toFixed(6));
   res.json(result!.body);
 });
 

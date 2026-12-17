@@ -1,4 +1,4 @@
-# Local infrastructure for Nexovra.
+# Local infrastructure for ApiTradeX.
 #   docker compose up -d postgres redis     # dependencies only (then `npm run dev`)
 #   docker compose --profile app up --build # full production-like stack
 services:

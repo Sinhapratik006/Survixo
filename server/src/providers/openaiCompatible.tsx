@@ -64,7 +64,7 @@ function joinUrl(base: string, path: string) {
 }
 
 function headers(ctx: AdapterContext, json = true): Record<string, string> {
-  const h: Record<string, string> = { accept: json ? 'application/json' : 'text/event-stream', 'user-agent': 'nexovra-router/0.1' };
+  const h: Record<string, string> = { accept: json ? 'application/json' : 'text/event-stream', 'user-agent': 'apitradex-router/0.1' };
   if (json) h['content-type'] = 'application/json';
   if (ctx.apiKey) h.authorization = `Bearer ${ctx.apiKey}`;
   return h;

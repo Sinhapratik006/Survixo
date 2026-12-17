@@ -49,9 +49,9 @@ export async function deliver(deliveryId: string): Promise<boolean> {
       headers: {
         'content-type': 'application/json',
         'user-agent': 'ApiTradeX-Webhooks/1.0',
-        'nexovra-event': d.event,
-        'nexovra-delivery-id': d.id,
-        'nexovra-signature': signWebhook(secret, body),
+        'apitradex-event': d.event,
+        'apitradex-delivery-id': d.id,
+        'apitradex-signature': signWebhook(secret, body),
       },
       body,
       signal: controller.signal,

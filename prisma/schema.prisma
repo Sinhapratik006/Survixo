@@ -1,4 +1,4 @@
-// Nexovra data model.
+// ApiTradeX data model.
 // Money is stored as BigInt micro-USD (1 USD = 1_000_000 micros) to keep
 // per-token accounting exact. Token prices are stored as Int micro-USD per
 // one million tokens (e.g. $0.60 / 1M tokens = 600000).
@@ -257,7 +257,7 @@ model ModelCapability {
   id         String  @id @default(cuid())
   modelId    String
   capability String
-  // "declared" = taken from catalog/provider documentation, "verified" = tested by Nexovra.
+  // "declared" = taken from catalog/provider documentation, "verified" = tested by ApiTradeX.
   status     String  @default("declared")
   source     String?
 

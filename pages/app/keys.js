@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/router';
 import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import Button from '../../components/Button';
@@ -10,9 +9,9 @@ import { Key, Plus, Copy, Trash2, RotateCw, Banknote, ShieldCheck } from 'lucide
 import { api, formatUsd } from '../../lib/api.js';
 
 export default function KeysPage() {
-  const router = useRouter();
   const [keys, setKeys] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [showSecret, setShowSecret] = useState(null);
   const [secretValue, setSecretValue] = useState('');
   const [openCreate, setOpenCreate] = useState(false);
@@ -23,11 +22,12 @@ export default function KeysPage() {
 
   const fetchKeys = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await api.get('/api/api-keys');
       setKeys(res.data.data || []);
     } catch (e) {
-      console.error(e);
+      setLoadError(e.status === 403 ? 'Your role in this workspace can’t manage API keys. Ask the workspace owner.' : e.message || 'Could not load your API keys.');
       setKeys([]);
     } finally {
       setLoading(false);
@@ -37,13 +37,6 @@ export default function KeysPage() {
   useEffect(() => {
     void fetchKeys();
   }, []);
-
-  // New accounts shouldn't land on the API keys page; send them to the marketplace instead.
-  useEffect(() => {
-    if (!loading && keys.length === 0 && showSecret === null) {
-      router.replace('/models');
-    }
-  }, [loading, keys, showSecret, router]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -111,6 +104,11 @@ export default function KeysPage() {
           <div className="divide-y divide-slate-100 dark:divide-navy-700">
             {loading ? (
               <div className="px-6 py-16 text-center text-slate-600">Loading keys…</div>
+            ) : loadError ? (
+              <div className="px-6 py-16 text-center">
+                <p className="text-sm text-rose-500" role="alert">{loadError}</p>
+                <Button variant="outline" onClick={() => fetchKeys()} className="mt-4">Try again</Button>
+              </div>
             ) : keys.length === 0 ? (
               <div className="px-6 py-16 text-center">
                 <div className="h-12 w-12 rounded-full bg-slate-100 dark:bg-navy-800/30 flex items-center justify-center mx-auto mb-3 text-slate-600">

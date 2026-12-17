@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma.js';
-import { cached } from '../lib/store.js';
+import { cached, store } from '../lib/store.js';
 import { pricePerMToUsd } from '../lib/money.js';
 import { env } from '../config/env.js';
 import { getOfferMetrics, getQualityScores } from './stats.js';
@@ -47,7 +47,14 @@ export interface CatalogModel {
 
 /** Full catalog with market data. Cached briefly; filtering happens in memory (catalog is small). */
 export async function getCatalog(): Promise<CatalogModel[]> {
-  return cached('catalog:v1', 20, buildCatalog);
+  return cached(CATALOG_KEY, 20, buildCatalog);
+}
+
+const CATALOG_KEY = 'catalog:v1';
+
+/** Drop the cached catalog, so an offer that goes live, pauses or changes price shows at once. */
+export async function invalidateCatalog(): Promise<void> {
+  await store.del(CATALOG_KEY).catch(() => undefined);
 }
 
 async function buildCatalog(): Promise<CatalogModel[]> {

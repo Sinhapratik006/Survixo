@@ -222,7 +222,7 @@ usageRouter.post(
         model: original.requestedModel,
         messages,
         max_tokens: body.maxTokens ?? stored?.params?.max_tokens ?? 512,
-        ...(original.routingMode ? { nexovra: { routing_mode: original.routingMode } } : {}),
+        ...(original.routingMode ? { apitradex: { routing_mode: original.routingMode } } : {}),
       },
     );
     res.json({ replayOf: original.id, result: result!.body });
@@ -250,7 +250,7 @@ usageRouter.get('/export.csv', requirePermission('usage:view'), async (req, res)
       .join(','),
   );
   res.setHeader('content-type', 'text/csv; charset=utf-8');
-  res.setHeader('content-disposition', `attachment; filename="nexovra-usage-${days}d.csv"`);
+  res.setHeader('content-disposition', `attachment; filename="apitradex-usage-${days}d.csv"`);
   res.send([header.join(','), ...lines].join('\n'));
 });
 
