@@ -147,6 +147,20 @@ publicRouter.get('/benchmarks', async (req, res) => {
   res.json({ data: results.filter((b) => isShowcasedModel({ id: b.modelId, providerId: b.model.providerId })).map((b) => ({ ...b, modelName: b.model.name, model: undefined, costUsd: microsToUsd(b.costMicros), costMicros: undefined })) });
 });
 
+// Public user count, shown on the founder's portfolio. Only a number: verified,
+// non-deleted accounts. Cached in memory so frequent requests never hit the database.
+const USER_COUNT_TTL_MS = 10 * 60_000;
+let userCountCache: { users: number; at: number } | null = null;
+
+publicRouter.get('/stats/users', async (_req, res) => {
+  if (!userCountCache || Date.now() - userCountCache.at > USER_COUNT_TTL_MS) {
+    const users = await prisma.user.count({ where: { emailVerified: true, deletedAt: null } });
+    userCountCache = { users, at: Date.now() };
+  }
+  res.setHeader('Cache-Control', 'public, max-age=600');
+  res.json({ users: userCountCache.users, updatedAt: new Date(userCountCache.at).toISOString() });
+});
+
 publicRouter.get('/status', async (_req, res) => {
   const checks = await Promise.all([
     prisma.$queryRaw`SELECT 1`.then(() => true).catch(() => false),
