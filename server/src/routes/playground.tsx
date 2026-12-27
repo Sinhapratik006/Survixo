@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { badRequest, notFound } from '../lib/errors.js';
@@ -8,7 +8,7 @@ import { createSseSink } from '../lib/sse.js';
 import { parse } from '../middleware/error.js';
 import { requireOrg, requirePermission } from '../middleware/org.js';
 import { rateLimit, userKey } from '../middleware/rateLimit.js';
-import { InferenceError, runChatCompletion } from '../services/inference.js';
+import { InferenceError, runChatCompletion, type InferenceContext } from '../services/inference.js';
 import { recommendModels } from '../services/modelMatch.js';
 import { analyzeUsage } from '../services/optimizer.js';
 import { runArithmeticBenchmark } from '../services/benchmark.js';
@@ -20,9 +20,8 @@ playgroundRouter.use(requireOrg());
 
 const inferenceLimiter = rateLimit({ name: 'playground', windowSeconds: 60, max: 40, key: userKey });
 
-/** Playground chat: same pipeline and billing as the public API, authenticated by session. */
-playgroundRouter.post('/chat', requirePermission('inference:use'), inferenceLimiter, async (req, res) => {
-  const ctx = { orgId: req.org!.id, userId: req.auth!.user.id, source: 'PLAYGROUND' as const };
+/** Run a Playground chat and answer it, streamed when the body asks for it. */
+export async function respondWithChat(ctx: InferenceContext, req: Request, res: Response) {
   if (req.body?.stream === true) {
     const sink = createSseSink(req, res);
     try {
@@ -37,7 +36,12 @@ playgroundRouter.post('/chat', requirePermission('inference:use'), inferenceLimi
   }
   const result = await runChatCompletion(ctx, req.body);
   res.json(result!.body);
-});
+}
+
+/** Playground chat: same pipeline and billing as the public API, authenticated by session. */
+playgroundRouter.post('/chat', requirePermission('inference:use'), inferenceLimiter, (req, res) =>
+  respondWithChat({ orgId: req.org!.id, userId: req.auth!.user.id, source: 'PLAYGROUND' }, req, res),
+);
 
 // ───────────── Model Arena ─────────────
 

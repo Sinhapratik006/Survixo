@@ -15,6 +15,21 @@ import { ParametersPanel, PerformancePanel } from '../../components/PlaygroundPa
 /** Purchased marketplace keys appear as providers with this id prefix. */
 const PURCHASED = 'purchased:';
 
+/** The user's own ApiTradeX keys (nxv_…), used in the Purchased tab, have this id prefix. */
+const API_KEY = 'nxv:';
+const API_KEY_CODES = ['invalid_api_key', 'api_key_revoked', 'api_key_expired'];
+
+/** Keys pasted before, per user. Only the id, name and masked hint are kept, never the key. */
+const apiKeyStore = (uid) => `atx-playground-api-keys:${uid}`;
+const readApiKeys = (uid) => {
+  try {
+    const list = JSON.parse(localStorage.getItem(apiKeyStore(uid)));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
+
 /** ApiTradeX's own models, served by sellers and paid from the workspace balance. */
 const CATALOG = 'catalog';
 
@@ -161,6 +176,7 @@ function Meta({ m }) {
 export default function PlaygroundPage() {
   const [providers, setProviders] = useState([]);
   const [purchased, setPurchased] = useState([]); // [{ id, label, hint }]
+  const [apiKeys, setApiKeys] = useState([]); // own nxv_ keys: [{ id, label, hint, spentUsd, spendLimitUsd }]
   const [pasteKey, setPasteKey] = useState('');
   const [pasteError, setPasteError] = useState('');
   const [providerId, setProviderId] = useState('');
@@ -212,8 +228,12 @@ export default function PlaygroundPage() {
 
   const isPurchased = providerId.startsWith(PURCHASED);
   const purchasedEntry = isPurchased ? purchased.find((x) => PURCHASED + x.id === providerId) : null;
-  const isCatalog = providerId === CATALOG;
-  const provider = isCatalog
+  const apiKeyEntry = providerId.startsWith(API_KEY) ? apiKeys.find((x) => API_KEY + x.id === providerId) : null;
+  // ApiTradeX models, paid from the balance directly or through one of the user's nxv_ keys.
+  const isCatalog = providerId === CATALOG || Boolean(apiKeyEntry);
+  const provider = apiKeyEntry
+    ? { id: providerId, label: apiKeyEntry.label, apiKey: true, connected: { hint: apiKeyEntry.hint } }
+    : isCatalog
     ? { id: CATALOG, label: 'ApiTradeX', catalog: true, connected: {} }
     : purchasedEntry
     ? { id: providerId, label: purchasedEntry.label, purchased: true, connected: { hint: purchasedEntry.hint } }
@@ -250,11 +270,24 @@ export default function PlaygroundPage() {
     setSelectedModel((s) => (s[id] && list.some((m) => m.id === s[id]) ? s : { ...s, [id]: list[0]?.id ?? '' }));
   };
 
+  /** Check one of the user's nxv_ keys, by its plaintext or id, and remember it. */
+  const checkApiKey = async (ref) => {
+    const { data } = await api.post('/api/playground/purchased/api-key', ref);
+    setApiKeys((list) => (list.some((x) => x.id === data.id) ? list.map((x) => (x.id === data.id ? data : x)) : [data, ...list]));
+    return data;
+  };
+
+  const forgetApiKey = (id) => {
+    setApiKeys((list) => list.filter((x) => x.id !== id));
+    if (providerId === API_KEY + id) setProviderId(purchased[0] ? PURCHASED + purchased[0].id : '');
+  };
+
   const refreshModels = async (id) => {
     setLoadingModels(true);
     setKeyStatus((s) => ({ ...s, [id]: { status: 'checking' } }));
     try {
-      if (id === CATALOG) {
+      if (id === CATALOG || id.startsWith(API_KEY)) {
+        if (id !== CATALOG) await checkApiKey({ id: id.slice(API_KEY.length) });
         const list = (await api.get('/api/models')).data.data.filter((m) => m.apiSupported).map(fromCatalog);
         // Models someone is serving right now come first.
         applyModels(id, list.sort((a, b) => Number(b.live) - Number(a.live)));
@@ -273,7 +306,7 @@ export default function PlaygroundPage() {
         if (!id.startsWith(PURCHASED)) await loadProviders();
       }
     } catch (e) {
-      setKeyStatus((s) => ({ ...s, [id]: { status: 'valid', error: e.message } }));
+      setKeyStatus((s) => ({ ...s, [id]: { status: API_KEY_CODES.includes(e.code) ? 'invalid' : 'valid', error: e.message } }));
     } finally {
       setLoadingModels(false);
     }
@@ -308,17 +341,23 @@ export default function PlaygroundPage() {
       const first = providers.find((p) => p.connected) ?? providers[0];
       setProviderId(first ? first.id : '');
     } else {
-      setProviderId(purchased[0] ? PURCHASED + purchased[0].id : '');
+      setProviderId(purchased[0] ? PURCHASED + purchased[0].id : apiKeys[0] ? API_KEY + apiKeys[0].id : '');
     }
   };
 
-  /** Paste a playground key (atx_pk_…) bought on the marketplace. */
+  /** Paste a playground key (atx_pk_…) bought on the marketplace, or the user's own nxv_ key. */
   const submitPastedKey = async (e) => {
     e.preventDefault();
     const key = pasteKey.trim();
     if (!key) return;
     setPasteError('');
     try {
+      if (key.startsWith('nxv_')) {
+        const { id } = await checkApiKey({ key });
+        setProviderId(API_KEY + id);
+        setPasteKey('');
+        return;
+      }
       const res = await api.post('/api/playground/purchased/models', { key }, { timeoutMs: 30000 });
       const id = res.data.id;
       setPurchased((list) => (list.some((x) => x.id === id) ? list : [{ id, label: res.data.label, hint: `${key.slice(0, 13)}…${key.slice(-4)}` }, ...list]));
@@ -350,10 +389,24 @@ export default function PlaygroundPage() {
   useEffect(() => {
     if (!waitingForSeller) return undefined;
     const t = setInterval(() => {
-      if (!document.hidden) void refreshModels(CATALOG);
+      if (!document.hidden) void refreshModels(providerId);
     }, 20000);
     return () => clearInterval(t);
-  }, [waitingForSeller]);
+  }, [waitingForSeller, providerId]);
+
+  // ApiTradeX models only chat.
+  useEffect(() => {
+    if (isCatalog) setKind('chat');
+  }, [isCatalog]);
+
+  useEffect(() => {
+    if (!userId) return;
+    try {
+      localStorage.setItem(apiKeyStore(userId), JSON.stringify(apiKeys.map(({ id, label, hint }) => ({ id, label, hint }))));
+    } catch {
+      /* storage unavailable: the keys last until the page is closed */
+    }
+  }, [apiKeys, userId]);
 
   // Image and video models are listed the first time Image or Video is chosen for a key.
   const loadMedia = async (id, force = false) => {
@@ -373,7 +426,7 @@ export default function PlaygroundPage() {
   };
 
   useEffect(() => {
-    if (kind !== 'chat' && isConnected && providerId && providerId !== CATALOG) void loadMedia(providerId);
+    if (kind !== 'chat' && isConnected && providerId && !isCatalog) void loadMedia(providerId);
   }, [kind, providerId, isConnected]);
 
   // Keep the newest message in view by scrolling the chat box only, never the
@@ -493,29 +546,36 @@ export default function PlaygroundPage() {
         list.some((m) => m.id === id) ? list.map((m) => (m.id === id ? { ...m, ...patch } : m)) : [...list, { id, role: 'assistant', ...base, ...patch }],
       );
     try {
-      const res = await api.post(
-        '/api/playground/chat',
-        {
-          model,
-          messages: [...(system ? [{ role: 'system', content: system }] : []), ...history],
-          max_tokens: sent.maxTokens,
-          temperature: sent.temperature,
-          top_p: sent.topP,
-          stream: true,
-        },
-        // Longer than the server's own limit, so the server's explanation is what the user sees.
-        { responseType: 'stream', timeoutMs: 310000 },
-      );
-      const r = await readChatStream(res.data, (content) => {
-        ttftMs ??= Date.now() - started;
-        show({ content });
-      });
+      const url = apiKeyEntry ? `/api/playground/purchased/api-key/${apiKeyEntry.id}/chat` : '/api/playground/chat';
+      const body = {
+        model,
+        messages: [...(system ? [{ role: 'system', content: system }] : []), ...history],
+        max_tokens: sent.maxTokens,
+        temperature: sent.temperature,
+        top_p: sent.topP,
+      };
+      // Longer than the server's own limit, so the server's explanation is what the user sees.
+      const timeoutMs = 310000;
+      let r;
+      try {
+        const res = await api.post(url, { ...body, stream: true }, { responseType: 'stream', timeoutMs });
+        r = await readChatStream(res.data, (content) => {
+          ttftMs ??= Date.now() - started;
+          show({ content });
+        });
+      } catch (err) {
+        // The only sellers of this model can't stream. Nothing ran or was charged: ask for the whole reply at once.
+        if (err.code !== 'no_eligible_offer' || !/streaming/i.test(err.message)) throw err;
+        const { data } = await api.post(url, body, { timeoutMs });
+        const choice = data.choices?.[0];
+        r = { content: choice?.message?.content ?? '', finishReason: choice?.finish_reason, usage: data.usage, meta: data.apitradex, error: null };
+      }
       if (r.error && !r.content) {
         show({ error: r.error, content: r.error.message });
         return;
       }
       // A reply proves someone is serving the model, whatever the list said.
-      setModels((s) => ({ ...s, [CATALOG]: s[CATALOG]?.map((m) => (m.id === model ? { ...m, live: true } : m)) }));
+      setModels((s) => ({ ...s, [providerId]: s[providerId]?.map((m) => (m.id === model ? { ...m, live: true } : m)) }));
       show({
         content: r.content || '(empty response)',
         finishReason: r.error ? 'interrupted, the reply is incomplete' : r.finishReason,
@@ -525,7 +585,10 @@ export default function PlaygroundPage() {
         ...(r.usage ? { usage: { inputTokens: r.usage.prompt_tokens, outputTokens: r.usage.completion_tokens } } : {}),
         ...(r.meta ? { cost: { usd: r.meta.cost_usd } } : {}),
       });
+      // Show what the key has spent now; the reply is already on screen if this fails.
+      if (apiKeyEntry) void checkApiKey({ id: apiKeyEntry.id }).catch(() => undefined);
     } catch (err) {
+      if (apiKeyEntry && API_KEY_CODES.includes(err.code)) setKeyStatus((s) => ({ ...s, [providerId]: { status: 'invalid', error: err.message } }));
       show({ error: { code: err.code, message: err.message }, content: err.message });
     }
   };
@@ -620,6 +683,7 @@ export default function PlaygroundPage() {
       .then(async (r) => {
         const uid = r.data?.user?.id;
         if (!uid) return;
+        setApiKeys((list) => [...list, ...readApiKeys(uid).filter((k) => !list.some((x) => x.id === k.id))]);
         setUserId(uid);
         await refreshChats(uid);
         const last = getLastChatId(uid);
@@ -776,8 +840,8 @@ export default function PlaygroundPage() {
             {mode === 'purchased' && (
             <div>
               <span className={cn(label, 'flex items-center gap-1.5')}><ShoppingBag className="h-3.5 w-3.5" /> Purchased keys</span>
-              {purchased.length === 0 && (
-                <p className="mt-2 text-xs text-ink-faint">No purchased keys yet. Buy one on the marketplace, or paste a playground key below.</p>
+              {purchased.length + apiKeys.length === 0 && (
+                <p className="mt-2 text-xs text-ink-faint">No keys yet. Buy one on the marketplace, or paste a playground key or your own ApiTradeX key below.</p>
               )}
               {purchased.length > 0 && (
                 <div className="mt-2 space-y-1.5">
@@ -798,11 +862,36 @@ export default function PlaygroundPage() {
                   ))}
                 </div>
               )}
+              {apiKeys.length > 0 && (
+                <div className="mt-3">
+                  <span className={label}>Your ApiTradeX keys</span>
+                  <div className="mt-2 space-y-1.5">
+                    {apiKeys.map((x) => (
+                      <div
+                        key={x.id}
+                        className={cn(
+                          'flex items-center border text-[13px] transition-colors',
+                          API_KEY + x.id === providerId ? 'border-ink-2 text-ink bg-[#111]' : 'border-line-2 text-ink-2 hover:border-ink-faint',
+                        )}
+                      >
+                        <button type="button" onClick={() => setProviderId(API_KEY + x.id)} className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left">
+                          <span className={cn('h-1.5 w-1.5 shrink-0', keyStatus[API_KEY + x.id]?.status === 'invalid' ? 'bg-rose-400' : 'bg-emerald-400')} />
+                          <span className="truncate">{x.label}</span>
+                          <span className="ml-auto font-mono text-[10.5px] text-ink-faint">{x.hint.slice(-4)}</span>
+                        </button>
+                        <button type="button" onClick={() => forgetApiKey(x.id)} className="px-2 py-2 text-ink-faint hover:text-rose-400" aria-label={`Remove ${x.label} from this list`} title="Remove from this list. The key itself is not revoked.">
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <form onSubmit={submitPastedKey} className="mt-2 flex gap-1.5">
                 <input
                   value={pasteKey}
                   onChange={(e) => setPasteKey(e.target.value)}
-                  placeholder="Paste a key (atx_pk_…)"
+                  placeholder="Paste a key (atx_pk_… or nxv_…)"
                   autoComplete="off"
                   spellCheck={false}
                   className={cn(field, 'h-[34px] text-xs font-mono')}
@@ -835,7 +924,7 @@ export default function PlaygroundPage() {
             </div>
             )}
 
-            {isCatalog && (
+            {providerId === CATALOG && (
               <div>
                 <p className="text-xs leading-relaxed text-ink-muted">
                   Models served by ApiTradeX sellers. No key needed: each reply is paid from your{' '}
@@ -846,10 +935,10 @@ export default function PlaygroundPage() {
               </div>
             )}
 
-            {provider && !isCatalog && (
+            {provider && !provider.catalog && (
             <div>
               <div className="flex items-center justify-between">
-                <span className={label}>{provider.purchased ? 'Purchased key' : 'API key'}</span>
+                <span className={label}>{provider.purchased ? 'Purchased key' : provider.apiKey ? 'ApiTradeX key' : 'API key'}</span>
                 <StatusBadge status={status} />
               </div>
               {connected ? (
@@ -858,7 +947,7 @@ export default function PlaygroundPage() {
                     <KeyRound className="h-3.5 w-3.5 text-ink-faint" />
                     {connected.hint}
                   </span>
-                  {!provider?.purchased && (
+                  {!provider?.purchased && !provider?.apiKey && (
                     <button type="button" onClick={disconnect} className="flex items-center gap-1 font-mono text-[11px] uppercase text-ink-faint hover:text-rose-400" title="Remove this key from the server">
                       <Unplug className="h-3.5 w-3.5" /> Remove
                     </button>
@@ -894,7 +983,9 @@ export default function PlaygroundPage() {
               <p className="mt-2 font-mono text-[10.5px] leading-snug text-ink-faint">
                 {provider?.purchased
                   ? 'Bought on the marketplace. Used here, the seller’s key stays on our server.'
-                  : 'Removed after 24h of inactivity.'}{' '}
+                  : provider?.apiKey
+                    ? `Calls ApiTradeX models and is paid from your balance.${apiKeyEntry.spentUsd != null ? ` Spent ${formatUsd(apiKeyEntry.spentUsd)}${apiKeyEntry.spendLimitUsd != null ? ` of its ${formatUsd(apiKeyEntry.spendLimitUsd)} cap` : ''}.` : ''}`
+                    : 'Removed after 24h of inactivity.'}{' '}
                 {provider?.keysUrl && (
                   <a href={provider.keysUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-ink-muted hover:text-ink">
                     Get a key <ExternalLink className="h-2.5 w-2.5" />

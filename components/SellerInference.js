@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Button from './Button';
 import Input from './Input';
 import Badge from './ui/badge';
-import { Server, Cpu, RefreshCw, Trash2, Play, Pause, CheckCircle2, XCircle } from 'lucide-react';
+import { Server, Cpu, RefreshCw, Trash2, KeyRound, Play, Pause, CheckCircle2, XCircle } from 'lucide-react';
 import { api, formatUsd } from '../lib/api.js';
 
 /**
@@ -87,6 +87,40 @@ function ConnectServer({ onConnected }) {
       <Button type="submit" disabled={busy}>
         <Server className="w-4 h-4" /> {busy ? 'Connecting and checking…' : 'Connect server'}
       </Button>
+    </form>
+  );
+}
+
+/** Swap the key stored for a server, for example after it expired or was revoked. */
+function ReplaceKey({ endpoint, onReplaced, onCancel }) {
+  const [apiKey, setApiKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api.patch(`/api/sellers/endpoints/${endpoint.id}`, { apiKey: apiKey.trim() }, { timeoutMs: 30000 });
+      await onReplaced(res.data.endpoint);
+    } catch (err) {
+      setError(err.message || 'Could not replace this key.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="w-full space-y-3">
+      <Input label="New API key" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" maxLength={500} required />
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        This pauses the server&rsquo;s offers. Test each one again below, then go live.
+      </p>
+      {error && <p className="text-sm text-rose-500" role="alert">{error}</p>}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={busy || !apiKey.trim()}>{busy ? 'Checking…' : 'Save key'}</Button>
+        <Button type="button" size="sm" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
+      </div>
     </form>
   );
 }
@@ -341,6 +375,7 @@ export default function SellerInference() {
   const [loadError, setLoadError] = useState('');
   const [endpointBusy, setEndpointBusy] = useState('');
   const [endpointMsg, setEndpointMsg] = useState('');
+  const [replacingKey, setReplacingKey] = useState(''); // endpoint id
 
   const load = useCallback(async () => {
     setLoadError('');
@@ -442,10 +477,26 @@ export default function SellerInference() {
                           <Button size="sm" variant="outline" onClick={() => recheck(ep)} disabled={endpointBusy === ep.id}>
                             <RefreshCw className="w-3.5 h-3.5" /> {endpointBusy === ep.id ? 'Checking…' : 'Re-check'}
                           </Button>
+                          {ep.adapter !== 'demo' && (
+                            <Button size="sm" variant="outline" onClick={() => setReplacingKey((id) => (id === ep.id ? '' : ep.id))} disabled={endpointBusy === ep.id}>
+                              <KeyRound className="w-3.5 h-3.5" /> {ep.credentialHint ? 'Replace key' : 'Add key'}
+                            </Button>
+                          )}
                           <Button size="sm" variant="danger" onClick={() => removeEndpoint(ep)} disabled={endpointBusy === ep.id}>
                             <Trash2 className="w-3.5 h-3.5" />
                           </Button>
                         </div>
+                        {replacingKey === ep.id && (
+                          <ReplaceKey
+                            endpoint={ep}
+                            onCancel={() => setReplacingKey('')}
+                            onReplaced={async (updated) => {
+                              setEndpoints((list) => list.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)));
+                              await load(); // its offers are paused now
+                              setReplacingKey('');
+                            }}
+                          />
+                        )}
                       </li>
                     ))}
                   </ul>

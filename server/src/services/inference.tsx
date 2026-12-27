@@ -652,7 +652,9 @@ export async function runChatCompletion(ctx: InferenceContext, rawBody: unknown,
     ? 'Client disconnected before a response was produced.'
     : nonRetryable
       ? `The provider rejected the request: ${lastError!.message}`
-      : `All ${attempts.length} eligible offer(s) failed. The request was not billed.`;
+      : failureLog.length && failureLog.every((f) => f.error.startsWith('auth:'))
+        ? "The seller's own provider rejected the seller's API key, so only the seller can fix this. Your key is fine and you were not billed. Try another model."
+        : `All ${attempts.length} eligible offer(s) failed. The request was not billed.`;
   await settleFailure({
     requestId: id,
     orgId: ctx.orgId,

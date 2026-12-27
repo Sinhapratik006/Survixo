@@ -11,10 +11,10 @@ const MODEL = 'llama-3.3-70b-instruct';
 
 /** Minimal OpenAI-compatible upstream used to exercise the real adapter. */
 function startMockUpstream() {
-  const state = { mode: 'ok' as 'ok' | 'fail', lastAuth: '' as string | undefined, chatCalls: 0 };
+  const state = { key: UPSTREAM_KEY, mode: 'ok' as 'ok' | 'fail', lastAuth: '' as string | undefined, chatCalls: 0 };
   const server = http.createServer((req, res) => {
     state.lastAuth = req.headers.authorization;
-    if (req.headers.authorization !== `Bearer ${UPSTREAM_KEY}`) {
+    if (req.headers.authorization !== `Bearer ${state.key}`) {
       res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'bad key' } }));
       return;
     }
@@ -196,6 +196,22 @@ describe('seller endpoints', () => {
     upstream.state.mode = 'ok';
     expect(await probeOffer(offerId)).toBe(true);
     expect((await prisma.offer.findUniqueOrThrow({ where: { id: offerId } })).healthStatus).toBe('HEALTHY');
+  });
+
+  it("says when the seller's key stopped working, and serves again once the seller replaces it", async () => {
+    upstream.state.key = 'sk-test-replacement-9876';
+    const key = await createApiKey(buyer);
+    const ask = () => v1(key.secret).post('/v1/chat/completions', { model: MODEL, messages: [{ role: 'user', content: 'hi' }], max_tokens: 16 });
+    const failed = await ask();
+    expect(failed.status).toBe(502);
+    expect(failed.body.error.code).toBe('upstream_unavailable');
+    expect(failed.body.error.message).toMatch(/rejected the seller's API key/);
+
+    const replaced = await seller.patch(`/api/sellers/endpoints/${endpointId}`, { apiKey: upstream.state.key });
+    expect(replaced.body.endpoint).toMatchObject({ status: 'VERIFIED', credentialHint: '••••9876' });
+    expect((await seller.post(`/api/sellers/offers/${offerId}/validate`)).body.ok).toBe(true);
+    expect((await seller.post(`/api/sellers/offers/${offerId}/activate`)).status).toBe(200);
+    expect((await ask()).status).toBe(200);
   });
 
   it('pauses offers and requires re-validation when connection details change', async () => {
