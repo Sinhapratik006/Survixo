@@ -131,6 +131,7 @@ billingRouter.post(
     try {
       result = await createTopUp({ orgId: req.org!.id, amountCents: Math.round(amountUsd * 100), user: { id, email, name } });
     } catch (err) {
+      if (err instanceof HttpError) throw err;
       logger.error({ err }, 'top-up checkout failed');
       throw new HttpError(502, 'payment_gateway_error', 'Could not start the card payment. Please try again.');
     }

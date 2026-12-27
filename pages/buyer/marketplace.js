@@ -35,6 +35,7 @@ export default function BuyerMarketplacePage() {
   const [checkoutResult, setCheckoutResult] = useState(null);
   // Which payment rails the server has configured: { card, usdc, usdcNetwork }
   const [payMethods, setPayMethods] = useState({ card: true, usdc: false, usdcNetwork: null });
+  const [payMethodsLoaded, setPayMethodsLoaded] = useState(false);
   // Listing the buyer is choosing a payment method for.
   const [methodPicker, setMethodPicker] = useState(null);
   // Open USDC payment: { payment, title }
@@ -51,7 +52,8 @@ export default function BuyerMarketplacePage() {
         const m = res.data.methods;
         if (m) setPayMethods({ card: Boolean(m.card?.configured), usdc: Boolean(m.usdc?.configured), usdcNetwork: m.usdc?.networkName || null });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setPayMethodsLoaded(true));
   }, []);
 
   // Require a session — signed-out visitors go to /login and come back here,
@@ -60,7 +62,7 @@ export default function BuyerMarketplacePage() {
     if (!router.isReady) return;
     let cancelled = false;
     (async () => {
-      const goToLogin = () => router.replace('/login?next=/buyer/marketplace');
+      const goToLogin = () => router.replace(`/login?next=${encodeURIComponent(router.asPath)}`);
       try {
         const res = await api.get('/api/auth/me');
         if (cancelled) return;
@@ -154,6 +156,20 @@ export default function BuyerMarketplacePage() {
     if (payMethods.usdc || payMethods.card) setMethodPicker(listing);
     else startCheckout(listing, 'manual');
   };
+
+  // "Buy now" on a listing's details page lands here with ?buy=<listing id>.
+  useEffect(() => {
+    const id = typeof router.query.buy === 'string' ? router.query.buy : null;
+    if (!router.isReady || checkingAuth || !payMethodsLoaded || !id) return;
+    // Drop it from the address first, so a refresh doesn't reopen checkout.
+    router.replace('/buyer/marketplace', undefined, { shallow: true });
+    api.get(`/api/marketplace/listings/${encodeURIComponent(id)}`)
+      .then(({ data: { listing } }) => {
+        if (listing.status === 'ACTIVE' && !listing.isSoldOut) handleBuy(listing);
+        else alert('This listing is no longer available.');
+      })
+      .catch((err) => alert(err.message || 'Could not open this listing'));
+  }, [router.isReady, checkingAuth, payMethodsLoaded, router.query.buy]);
 
   // Back from Dodo with ?order=<id>: ask the server to confirm with Dodo
   // (it never trusts the redirect itself) and poll briefly until settled.
@@ -359,12 +375,12 @@ export default function BuyerMarketplacePage() {
                 </div>
                 <div className="p-3 border-t border-slate-200 dark:border-navy-700">
                   <div className="flex items-center justify-between">
-                    <a
-                      href="/buyer/marketplace/{key.id}"
+                    <Link
+                      href={`/marketplace/${key.id}`}
                       className="text-sm text-brand-600 dark:text-brand-400 hover:underline transition-colors"
                     >
                       View Details
-                    </a>
+                    </Link>
                     <Button
                       variant="outline"
                       size="sm"

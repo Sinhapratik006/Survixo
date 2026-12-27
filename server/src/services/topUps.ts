@@ -22,7 +22,7 @@ import { logger } from '../lib/logger.js';
 import { prisma } from '../lib/prisma.js';
 import { applyCredit } from '../billing/ledger.js';
 import { audit } from './audit.js';
-import { DodoError, dodoConfigured, dodoFetch, getDodoConfig, refundDodoPayment, type DodoPayment } from './dodoClient.js';
+import { DodoError, dodoFetch, getDodoConfig, refundDodoPayment, type DodoPayment } from './dodoClient.js';
 import { fetchSolanaTransaction, recentUsdtTransactions, SOLANA_TX_ID, usdtReceived } from './solanaUsdt.js';
 
 export const TOP_UP_MIN_USD = 5;
@@ -30,8 +30,30 @@ export const TOP_UP_MAX_USD = 500;
 
 const centsToMicros = (cents: number) => BigInt(cents) * 10_000n;
 
+/** Fixed-price Dodo products for the amounts on the Add funds page (PRESETS in components/AddFunds.js), by cents. */
+const TOP_UP_PRODUCTS: Record<number, string | undefined> = {
+  1000: env.DODO_PAYMENTS_PRODUCT_ID_10,
+  2500: env.DODO_PAYMENTS_PRODUCT_ID_25,
+  5000: env.DODO_PAYMENTS_PRODUCT_ID_50,
+  10000: env.DODO_PAYMENTS_PRODUCT_ID_100,
+};
+
+/** What to put in the Dodo cart for this amount, or null when no product covers it. */
+function topUpCartItem(amountCents: number) {
+  const fixed = TOP_UP_PRODUCTS[amountCents];
+  if (fixed) return { product_id: fixed, quantity: 1 };
+  // The "Pay What You Want" product of key checkout; the amount is fixed here, server-side.
+  if (env.DODO_PAYMENTS_PRODUCT_ID) return { product_id: env.DODO_PAYMENTS_PRODUCT_ID, quantity: 1, amount: amountCents };
+  return null;
+}
+
+/** Card payments are offered only when every amount on the page can be paid. */
+function cardTopUpsConfigured(): boolean {
+  return Boolean(env.DODO_PAYMENTS_API_KEY && env.DODO_PAYMENTS_WEBHOOK_KEY) && Object.keys(TOP_UP_PRODUCTS).every((cents) => topUpCartItem(Number(cents)));
+}
+
 export function topUpConfig() {
-  return { card: dodoConfigured(), cardMode: getDodoConfig().mode, crypto: true, minUsd: TOP_UP_MIN_USD, maxUsd: TOP_UP_MAX_USD };
+  return { card: cardTopUpsConfigured(), cardMode: getDodoConfig().mode, crypto: true, minUsd: TOP_UP_MIN_USD, maxUsd: TOP_UP_MAX_USD };
 }
 
 export function serializeTopUp(t: TopUp) {
@@ -43,6 +65,8 @@ export async function createTopUp(input: {
   amountCents: number;
   user: { id: string; email: string; name: string | null };
 }): Promise<{ topUpId: string; checkoutUrl: string }> {
+  const item = topUpCartItem(input.amountCents);
+  if (!item) throw badRequest('This amount is not available by card. Choose one of the listed amounts.', undefined, 'amount_not_available');
   const topUp = await prisma.topUp.create({
     data: { orgId: input.orgId, userId: input.user.id, name: input.user.name, email: input.user.email, amountCents: input.amountCents, isTest: getDodoConfig().mode !== 'live' },
   });
@@ -50,8 +74,7 @@ export async function createTopUp(input: {
     const session = await dodoFetch<{ session_id: string; checkout_url: string | null }>('/checkouts', {
       method: 'POST',
       body: {
-        // Same "Pay What You Want" product as key checkout; the amount is fixed here, server-side.
-        product_cart: [{ product_id: env.DODO_PAYMENTS_PRODUCT_ID, quantity: 1, amount: input.amountCents }],
+        product_cart: [item],
         customer: { email: input.user.email, ...(input.user.name ? { name: input.user.name } : {}) },
         // A discount would credit more than was paid.
         feature_flags: { allow_discount_code: false },

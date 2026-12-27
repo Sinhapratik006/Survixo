@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import Button from './Button';
-import Input from './Input';
 import CryptoTopUp from './CryptoTopUp';
 import { api, formatUsd } from '../lib/api.js';
 
@@ -11,7 +10,7 @@ const SYNC_ATTEMPTS = 12;
 /** Top up the API balance by card or USDT. After a card payment, Dodo sends the buyer back with ?topup=<id>. */
 export default function AddFunds({ config, onPaid }) {
   const router = useRouter();
-  const [amount, setAmount] = useState('25');
+  const [amount, setAmount] = useState(25);
   const [busy, setBusy] = useState(''); // '' | 'card' | 'crypto'
   const [crypto, setCrypto] = useState(config.openCrypto);
   const [error, setError] = useState('');
@@ -56,7 +55,7 @@ export default function AddFunds({ config, onPaid }) {
     setError('');
     setNotice('');
     try {
-      const res = await api.post('/api/billing/topups', { amountUsd: Number(amount), method });
+      const res = await api.post('/api/billing/topups', { amountUsd: amount, method });
       if (method === 'card') {
         window.location.href = res.data.checkoutUrl;
         return;
@@ -84,20 +83,10 @@ export default function AddFunds({ config, onPaid }) {
         <form onSubmit={submit} className="mt-3">
           <div className="flex flex-wrap items-end gap-2">
             {PRESETS.map((p) => (
-              <Button key={p} variant={Number(amount) === p ? 'primary' : 'outline'} aria-pressed={Number(amount) === p} onClick={() => setAmount(String(p))}>
+              <Button key={p} variant={amount === p ? 'primary' : 'outline'} aria-pressed={amount === p} onClick={() => setAmount(p)}>
                 ${p}
               </Button>
             ))}
-            <Input
-              aria-label="Amount in US dollars"
-              type="number"
-              min={config.minUsd}
-              max={config.maxUsd}
-              step="0.01"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              required
-            />
             {config.card && (
               <Button type="submit" name="method" value="card" disabled={!!busy}>{busy === 'card' ? 'Opening checkout…' : 'Pay by card'}</Button>
             )}
@@ -106,7 +95,7 @@ export default function AddFunds({ config, onPaid }) {
             </Button>
           </div>
           <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            {formatUsd(config.minUsd)} to {formatUsd(config.maxUsd)}. Crypto is USDT on Solana.
+            Crypto is USDT on Solana.
             {config.card && ' Cards are handled by Dodo Payments; tax may be added at checkout.'}
             {config.card && config.cardMode !== 'live' && ' Cards are in test mode: no real money is charged, and you get test credit.'}
           </p>

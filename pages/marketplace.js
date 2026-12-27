@@ -197,12 +197,12 @@ export default function MarketplacePage() {
                 </div>
                 <div className="p-3 border-t border-slate-200 dark:border-navy-700">
                   <div className="flex items-center justify-between">
-                    <a
-                      href="/marketplace/{key.id}"
+                    <Link
+                      href={`/marketplace/${key.id}`}
                       className="text-sm text-slate-600 dark:text-slate-300 hover:underline transition-colors"
                     >
                       View Details
-                    </a>
+                    </Link>
                     <Button
                       variant="outline"
                       size="sm"

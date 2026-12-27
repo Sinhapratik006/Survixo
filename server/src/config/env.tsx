@@ -86,6 +86,11 @@ const schema = z
     DODO_PAYMENTS_API_KEY: z.string().optional(),
     DODO_PAYMENTS_WEBHOOK_KEY: z.string().optional(),
     DODO_PAYMENTS_PRODUCT_ID: z.string().optional(),
+    // Fixed-price products for the Add funds amounts. An amount without one uses DODO_PAYMENTS_PRODUCT_ID.
+    DODO_PAYMENTS_PRODUCT_ID_10: z.string().optional(),
+    DODO_PAYMENTS_PRODUCT_ID_25: z.string().optional(),
+    DODO_PAYMENTS_PRODUCT_ID_50: z.string().optional(),
+    DODO_PAYMENTS_PRODUCT_ID_100: z.string().optional(),
 
     // On-chain USDC checkout (Base). Buyers pay the platform wallet directly;
     // the server verifies the transfer over JSON-RPC. No private key is held.
@@ -112,8 +117,9 @@ const schema = z
       if (v.ALLOW_INSECURE_ENDPOINTS)
         ctx.addIssue({ code: 'custom', path: ['ALLOW_INSECURE_ENDPOINTS'], message: 'Insecure endpoints are not allowed in production' });
     }
-    if (v.DODO_PAYMENTS_API_KEY && (!v.DODO_PAYMENTS_WEBHOOK_KEY || !v.DODO_PAYMENTS_PRODUCT_ID))
-      ctx.addIssue({ code: 'custom', path: ['DODO_PAYMENTS_API_KEY'], message: 'Dodo Payments requires DODO_PAYMENTS_WEBHOOK_KEY and DODO_PAYMENTS_PRODUCT_ID too' });
+    const topUpProducts = v.DODO_PAYMENTS_PRODUCT_ID_10 && v.DODO_PAYMENTS_PRODUCT_ID_25 && v.DODO_PAYMENTS_PRODUCT_ID_50 && v.DODO_PAYMENTS_PRODUCT_ID_100;
+    if (v.DODO_PAYMENTS_API_KEY && (!v.DODO_PAYMENTS_WEBHOOK_KEY || !(v.DODO_PAYMENTS_PRODUCT_ID || topUpProducts)))
+      ctx.addIssue({ code: 'custom', path: ['DODO_PAYMENTS_API_KEY'], message: 'Dodo Payments also requires DODO_PAYMENTS_WEBHOOK_KEY, and either DODO_PAYMENTS_PRODUCT_ID or all of DODO_PAYMENTS_PRODUCT_ID_10, _25, _50 and _100' });
     if (Boolean(v.GOOGLE_CLIENT_ID) !== Boolean(v.GOOGLE_CLIENT_SECRET))
       ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_ID'], message: 'Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither' });
   });

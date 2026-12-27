@@ -5,6 +5,9 @@
   "regions": ["iad1"],
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://survixo-1.onrender.com/api/:path*" },
-    { "source": "/v1/:path*", "destination": "https://survixo-1.onrender.com/v1/:path*" }
+    { "source": "/v1/:path*", "destination": "https://survixo-1.onrender.com/v1/:path*" },
+    { "source": "/market/:id", "destination": "/market/[id]" },
+    { "source": "/marketplace/:id", "destination": "/marketplace/[id]" },
+    { "source": "/seller/listing/:id", "destination": "/seller/listing/[id]" }
   ]
 }
