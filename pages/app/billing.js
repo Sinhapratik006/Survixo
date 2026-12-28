@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import AddFunds from '../../components/AddFunds';
-import { api, formatUsd } from '../../lib/api.js';
+import { api, formatBalance, formatUsd } from '../../lib/api.js';
 
 const TYPE_LABEL = {
   CREDIT_PURCHASE: 'Top-up',
@@ -47,9 +47,9 @@ export default function BillingPage() {
           <>
             <div className="mt-6 border border-line p-4">
               <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">Balance</p>
-              <p className="mt-1 font-mono text-3xl font-semibold">{formatUsd(overview.balanceUsd)}</p>
-              {overview.demoBalanceUsd > 0 && <p className="mt-1 text-xs text-ink-muted">Includes {formatUsd(overview.demoBalanceUsd)} demo credit, spent first</p>}
-              {overview.heldUsd > 0 && <p className="mt-1 text-xs text-ink-muted">{formatUsd(overview.heldUsd)} held for requests in progress</p>}
+              <p className="mt-1 font-mono text-3xl font-semibold">{formatBalance(overview.balanceUsd)}</p>
+              {overview.demoBalanceUsd > 0 && <p className="mt-1 text-xs text-ink-muted">Includes {formatBalance(overview.demoBalanceUsd)} demo credit, spent first</p>}
+              {overview.heldUsd > 0 && <p className="mt-1 text-xs text-ink-muted">{formatBalance(overview.heldUsd)} held for requests in progress</p>}
             </div>
             {overview.topUps
               ? <AddFunds config={overview.topUps} onPaid={load} />

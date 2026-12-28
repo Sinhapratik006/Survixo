@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Button from './Button';
-import { api, formatUsd } from '../lib/api.js';
+import { api, formatBalance } from '../lib/api.js';
 import { KeyRound, Boxes, BarChart3, MessageSquare } from 'lucide-react';
 
 const shortcuts = [
@@ -37,13 +37,13 @@ export default function BuyerOverview() {
         <div className="text-right">
           <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">API balance</p>
           <p className="mt-1 font-mono text-2xl font-semibold text-slate-900 dark:text-white">
-            {balance ? formatUsd(balance.balanceUsd) : balance === false ? '—' : '…'}
+            {balance ? formatBalance(balance.balanceUsd) : balance === false ? '—' : '…'}
           </p>
           {balance?.demoBalanceUsd > 0 && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">includes {formatUsd(balance.demoBalanceUsd)} demo credit, spent first</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">includes {formatBalance(balance.demoBalanceUsd)} demo credit, spent first</p>
           )}
           {balance?.heldUsd > 0 && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">{formatUsd(balance.heldUsd)} held for requests in progress</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{formatBalance(balance.heldUsd)} held for requests in progress</p>
           )}
         </div>
       </div>
