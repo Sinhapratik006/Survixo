@@ -105,7 +105,7 @@ export function decodeState(cookie: string | undefined): OAuthState | null {
 }
 
 /** Only same-site relative paths are accepted as post-login destinations (open-redirect protection). */
-export function safeRedirectPath(input: unknown, fallback = '/dashboard'): string {
+export function safeRedirectPath(input: unknown, fallback = '/models'): string {
   if (typeof input !== 'string') return fallback;
   if (!/^\/(?![/\\])[\w\-./?=&%#~]*$/.test(input) || input.startsWith('/api') || input.length > 300) return fallback;
   return input;

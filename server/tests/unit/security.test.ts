@@ -176,11 +176,11 @@ describe('Google OAuth helpers', () => {
   it.each([
     ['/dashboard', '/dashboard'],
     ['/models/llama?x=1', '/models/llama?x=1'],
-    ['//evil.com', '/dashboard'],
-    ['/\\evil.com', '/dashboard'],
-    ['https://evil.com', '/dashboard'],
-    ['/api/auth/logout', '/dashboard'],
-    [undefined, '/dashboard'],
+    ['//evil.com', '/models'],
+    ['/\\evil.com', '/models'],
+    ['https://evil.com', '/models'],
+    ['/api/auth/logout', '/models'],
+    [undefined, '/models'],
   ])('safeRedirectPath(%s) = %s', (input, expected) => {
     expect(safeRedirectPath(input)).toBe(expected);
   });

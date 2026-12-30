@@ -172,7 +172,7 @@ describe('Google sign-in (OAuth 2.0 + OIDC, PKCE)', () => {
     identity.email = 'redirect@example.com';
     const state = await startFlow(agent, '//evil.example/phish');
     const cb = await agent.get(`/api/auth/google/callback?code=good-code&state=${state}`);
-    expect(cb.headers.location).toBe(`${ORIGIN}/dashboard`);
+    expect(cb.headers.location).toBe(`${ORIGIN}/models`);
   });
 
   it('prevents pre-account takeover of an unverified password account with the same email', async () => {
