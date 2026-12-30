@@ -217,7 +217,7 @@ cloudflared tunnel --url http://localhost:${s.port}
           <div>
             <h2 className="text-lg font-bold text-ink mb-2">Ready to connect your server?</h2>
             <p className="text-[13px] text-ink-muted">
-              Questions, or bringing a lot of GPUs? Email founders@apitradex.com.
+              Questions, or bringing a lot of GPUs? Email binaryfounders@gmail.com.
             </p>
           </div>
           <Link href={SELLER_HOME}>

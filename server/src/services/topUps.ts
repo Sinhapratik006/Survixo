@@ -306,7 +306,7 @@ async function findTransferForOpenTopUp(orgId: string): Promise<TopUp> {
     throw blockchainDown();
   }
   throw badRequest(
-    `We can’t see a payment of exactly ${formatUsdt(open[0]!.cryptoAmountUnits!)} USDT to our wallet yet. Exchanges can take a few minutes to send it, so please try again shortly. If it still doesn’t show, email founders@apitradex.com with your order ID.`,
+    `We can’t see a payment of exactly ${formatUsdt(open[0]!.cryptoAmountUnits!)} USDT to our wallet yet. Exchanges can take a few minutes to send it, so please try again shortly. If it still doesn’t show, email binaryfounders@gmail.com with your order ID.`,
     undefined,
     'payment_not_found',
   );
@@ -343,7 +343,7 @@ async function confirmByTransaction(orgId: string, txId: string): Promise<TopUp>
   if (!topUp) {
     logger.warn({ orgId, txId, units: units.toString() }, 'usdt transfer does not match an open top-up');
     throw badRequest(
-      `This transfer of ${formatUsdt(units)} USDT doesn’t match the exact amount of your top-up. Email founders@apitradex.com with the transaction ID and we will sort it out.`,
+      `This transfer of ${formatUsdt(units)} USDT doesn’t match the exact amount of your top-up. Email binaryfounders@gmail.com with the transaction ID and we will sort it out.`,
       undefined,
       'amount_mismatch',
     );

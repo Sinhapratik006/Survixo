@@ -266,7 +266,7 @@ export default function HomePage() {
                 See models & prices
               </Button>
               <a
-                href="mailto:founders@apitradex.com"
+                href="mailto:binaryfounders@gmail.com"
                 className="inline-flex items-center h-[42px] px-2 font-mono text-[13px] uppercase tracking-[0.06em] text-ink-muted hover:text-ink"
               >
                 Talk to sales
@@ -542,7 +542,7 @@ export default function HomePage() {
                 )}
               </ul>
               <div className="mt-6 flex flex-wrap gap-3">
-                <Button onClick={() => { window.location.href = 'mailto:founders@apitradex.com'; }}>Contact sales →</Button>
+                <Button onClick={() => { window.location.href = 'mailto:binaryfounders@gmail.com'; }}>Contact sales →</Button>
                 <Button variant="outline" onClick={() => router.push('/models')}>
                   See prices
                 </Button>

@@ -131,7 +131,7 @@ export default function ForgotPasswordPage() {
         </Button>
         <p className="text-xs text-slate-500 dark:text-slate-400">
           Accounts created before these questions existed don&rsquo;t have answers. If that&rsquo;s you, email{' '}
-          <a href="mailto:founders@apitradex.com" className="underline">founders@apitradex.com</a> from your account address.
+          <a href="mailto:binaryfounders@gmail.com" className="underline">binaryfounders@gmail.com</a> from your account address.
         </p>
       </form>
     );

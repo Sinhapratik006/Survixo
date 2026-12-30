@@ -30,7 +30,7 @@ const columns = [
   {
     title: 'Company',
     links: [
-      { name: 'Contact', href: 'mailto:founders@apitradex.com' },
+      { name: 'Contact', href: 'mailto:binaryfounders@gmail.com' },
       { name: 'X / Twitter', href: X_PROFILE_URL },
     ],
   },
@@ -53,7 +53,7 @@ export default function Footer() {
             <p className="mt-4 font-mono text-[12.5px] leading-relaxed text-ink-muted max-w-[220px]">
               Open-weights models served by independent GPUs through one API.
             </p>
-            <a href="mailto:founders@apitradex.com" className="mt-4 block font-mono text-[12px] text-ink-2 hover:text-ink transition-colors">founders@apitradex.com</a>
+            <a href="mailto:binaryfounders@gmail.com" className="mt-4 block font-mono text-[12px] text-ink-2 hover:text-ink transition-colors">binaryfounders@gmail.com</a>
             <a
               href={X_PROFILE_URL}
               target="_blank"

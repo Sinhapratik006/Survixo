@@ -3,7 +3,7 @@ import Footer from '../components/Footer';
 import Card from '../components/Card';
 import { Lock, ShieldCheck, Clock } from 'lucide-react';
 
-const CONTACT = 'founders@apitradex.com';
+const CONTACT = 'binaryfounders@gmail.com';
 
 const sections = [
   {

@@ -131,7 +131,7 @@ export default function LegalPage() {
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Questions?</h4>
                   <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Contact us at <a href="mailto:founders@apitradex.com" className="text-brand-600 dark:text-brand-400 hover:underline">founders@apitradex.com</a> for questions about these terms.
+                    Contact us at <a href="mailto:binaryfounders@gmail.com" className="text-brand-600 dark:text-brand-400 hover:underline">binaryfounders@gmail.com</a> for questions about these terms.
                     How we handle your data is explained in our <a href="/privacy" className="text-brand-600 dark:text-brand-400 hover:underline">Privacy Policy</a>.
                   </p>
                 </div>

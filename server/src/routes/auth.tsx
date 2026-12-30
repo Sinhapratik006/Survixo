@@ -221,7 +221,7 @@ authRouter.post('/password/forgot', forgotLimiter, async (req, res) => {
     throw new HttpError(
       503,
       'email_not_configured',
-      'Password reset by email is not available yet. Email founders@apitradex.com from your account address and we will help you in.',
+      'Password reset by email is not available yet. Email binaryfounders@gmail.com from your account address and we will help you in.',
     );
   }
   void sendResetEmail(normalizeEmail(email)).catch((err) => logger.error({ err }, 'password reset email failed'));
@@ -276,7 +276,7 @@ authRouter.post('/password/recover', recoverLimiter, async (req, res) => {
   // Count the attempt before checking the answers, so a burst of parallel
   // requests can't all slip in under the limit; a correct answer clears it.
   if ((await store.incr(failKey, RECOVER_LOCK_SECONDS)) > RECOVER_MAX_FAILURES) {
-    throw new HttpError(429, 'recovery_locked', 'Too many wrong answers for this account. Try again in an hour, or email founders@apitradex.com.');
+    throw new HttpError(429, 'recovery_locked', 'Too many wrong answers for this account. Try again in an hour, or email binaryfounders@gmail.com.');
   }
 
   const user = await prisma.user.findUnique({ where: { email }, select: { id: true, recoveryHash: true, deletedAt: true } });

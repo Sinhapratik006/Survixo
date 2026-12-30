@@ -129,10 +129,10 @@ export default function DocsPage() {
                     Need help integrating?
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300">
-                    Email us at founders@apitradex.com or message us on X at @APITradex.
+                    Email us at binaryfounders@gmail.com or message us on X at @APITradex.
                   </p>
                 </div>
-                <a href="mailto:founders@apitradex.com">
+                <a href="mailto:binaryfounders@gmail.com">
                   <Button size="lg" className="shadow-xl shadow-brand-500/25">
                     Email us <ArrowRight className="w-4 h-4" />
                   </Button>
