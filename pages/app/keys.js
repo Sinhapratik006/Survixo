@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import Button from '../../components/Button';
 import Input from '../../components/Input';
 import Card from '../../components/Card';
 import { cn } from '../../components/lib/cn.js';
-import { Key, Plus, Copy, Trash2, RotateCw, Banknote, ShieldCheck } from 'lucide-react';
-import { api, formatUsd } from '../../lib/api.js';
+import { Key, Plus, Copy, Check, Trash2, Banknote, BarChart3 } from 'lucide-react';
+import { api, formatBalance } from '../../lib/api.js';
 
 export default function KeysPage() {
   const [keys, setKeys] = useState([]);
@@ -14,6 +15,7 @@ export default function KeysPage() {
   const [loadError, setLoadError] = useState('');
   const [showSecret, setShowSecret] = useState(null);
   const [secretValue, setSecretValue] = useState('');
+  const [copied, setCopied] = useState(false);
   const [openCreate, setOpenCreate] = useState(false);
   const [openRevoke, setOpenRevoke] = useState(null);
   const [creating, setCreating] = useState(false);
@@ -47,6 +49,7 @@ export default function KeysPage() {
       const res = await api.post('/api/api-keys', body);
       setSecretValue(res.data.secret);
       setShowSecret(res.data.key.id);
+      setCopied(false);
       setOpenCreate(false);
       setCreateName('');
       setCreateSpend('');
@@ -76,7 +79,7 @@ export default function KeysPage() {
         <div className="container-page py-4">
           <h1 className="text-h1 text-slate-900 dark:text-white">API keys</h1>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            One key gives you access to every model in the marketplace.
+            One key gives you access to every model on ApiTradeX.
           </p>
         </div>
       </div>
@@ -116,7 +119,7 @@ export default function KeysPage() {
                 </div>
                 <h3 className="text-sm font-medium text-slate-900 dark:text-white">No API keys yet</h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300">
-                  Create your first key to start calling the marketplace API.
+                  Create your first key to start calling the API.
                 </p>
                 <Button variant="outline" onClick={() => setOpenCreate(true)} className="mt-4">
                   <Plus className="mr-2 h-4 w-4" /> Create key
@@ -140,20 +143,14 @@ export default function KeysPage() {
                     <div className="hidden md:flex flex-col items-end gap-1">
                       <span className="text-xs font-mono text-slate-900 dark:text-white truncate max-w-xs">{key.maskedKey}</span>
                       <span className="text-xs text-slate-600 dark:text-slate-300">
-                        {key.spentUsd > 0 ? `Spent: ${formatUsd(key.spentUsd)}` : 'No spend yet'}
+                        {key.spentUsd > 0 ? `Spent: ${formatBalance(key.spentUsd)}` : 'No spend yet'}
                       </span>
                     </div>
                     <div className="flex items-center gap-1">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          navigator.clipboard.writeText(key.maskedKey);
-                        }}
-                      >
-                        <Copy className="h-3 w-3" /> Copy mask
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => setOpenRevoke(key.id)}>
+                      <Link href={`/app/usage?key=${key.id}`} className="inline-flex h-[34px] items-center gap-2.5 border border-line-2 bg-[#0b0b0b] px-3.5 font-mono text-xs uppercase leading-none tracking-[0.06em] text-ink transition-colors hover:border-ink-2">
+                        <BarChart3 className="h-3 w-3" /> Usage
+                      </Link>
+                      <Button variant="outline" size="sm" onClick={() => setOpenRevoke(key.id)} aria-label={`Revoke ${key.name}`}>
                         <Trash2 className="h-3 w-3" />
                       </Button>
                     </div>
@@ -177,7 +174,7 @@ export default function KeysPage() {
             <code className="font-mono text-xs bg-slate-100 dark:bg-navy-800 px-1.5 py-0.5 rounded">
               https://api.apitradex.com/v1
             </code>
-            . The secret is shown only once when created — copy it now or rotate the key later.
+            . The full key is shown only once, when you create it. The shortened version in the list above can’t be used; if you didn’t save a key, create a new one.
           </p>
         </div>
       </div>
@@ -194,7 +191,7 @@ export default function KeysPage() {
           <div className="p-6 border-b border-slate-100 dark:border-navy-700">
             <h3 className="text-lg font-bold text-slate-900 dark:text-white">Create API key</h3>
             <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-              Create a new key to authenticate your requests to the marketplace API.
+              Create a new key to authenticate your requests to the API.
             </p>
           </div>
           <form onSubmit={handleCreate} className="p-6 space-y-4">
@@ -202,16 +199,19 @@ export default function KeysPage() {
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 uppercase tracking-tighter">Key name</label>
               <Input
                 placeholder="e.g. Production app"
+                required
+                maxLength={60}
                 value={createName}
                 onChange={(e) => setCreateName(e.target.value)}
                 disabled={creating}
               />
             </div>
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 uppercase tracking-tighter">Spend limit (USD/month, optional)</label>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 uppercase tracking-tighter">Spend limit (USD in total, optional)</label>
               <Input
                 type="number"
                 step="0.01"
+                min="0.01"
                 placeholder="e.g. 100.00"
                 value={createSpend}
                 onChange={(e) => setCreateSpend(e.target.value)}
@@ -245,11 +245,11 @@ export default function KeysPage() {
           </div>
           <div className="p-6">
             <div className="flex items-center gap-2 p-3 rounded-lg bg-slate-100 dark:bg-navy-800 border border-slate-200 dark:border-navy-700 mb-4">
-              <span className="text-xs font-mono text-slate-900 dark:text-white select-all">{secretValue}</span>
-              <Button variant="ghost" size="icon" onClick={() => {
-                navigator.clipboard.writeText(secretValue);
+              <span className="min-w-0 flex-1 break-all text-xs font-mono text-slate-900 dark:text-white select-all">{secretValue}</span>
+              <Button variant="ghost" size="icon" aria-label="Copy key" onClick={() => {
+                navigator.clipboard.writeText(secretValue).then(() => setCopied(true), () => setCopied(false));
               }}>
-                <Copy className="h-4 w-4" />
+                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               </Button>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300">

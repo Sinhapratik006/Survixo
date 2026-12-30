@@ -23,7 +23,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "catalog:add": "tsx server/src/scripts/addModels.tsx",
     "ledger:reconcile": "tsx server/src/scripts/reconcile.tsx",
-    "keys:seal": "tsx server/src/scripts/sealStoredKeys.tsx",
+    "keys:erase": "tsx server/src/scripts/eraseResaleKeys.tsx",
     "test": "vitest run --project web --project server",
     "test:watch": "vitest --project web --project server",
     "test:integration": "vitest run --project integration",

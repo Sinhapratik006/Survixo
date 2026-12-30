@@ -10,8 +10,8 @@ import { deadline } from '../security/ssrf.js';
 import { ByokError, type ByokProvider, type MediaSupport } from '../services/byok/providers.js';
 
 /**
- * Image and video generation in the AI Playground, for both the user's own
- * keys and purchased keys. Each router supplies how a request finds its
+ * Image and video generation in the AI Playground, with the
+ * user's own provider keys. The router supplies how a request finds its
  * provider adapter and key; everything else is shared.
  *
  *   POST <base>/media/models   - { …ref }                      → { image, video }
@@ -27,7 +27,7 @@ import { ByokError, type ByokProvider, type MediaSupport } from '../services/byo
 export interface MediaAccess {
   adapter: ByokProvider;
   apiKey: string;
-  /** Identifies the key the job belongs to (e.g. `byok:openai`, `order:<id>`). */
+  /** Identifies the key the job belongs to (e.g. `byok:openai`). */
   scope: string;
 }
 
@@ -69,7 +69,7 @@ function need<K extends keyof MediaSupport>(a: MediaAccess, what: K, noun: strin
 
 /**
  * Mount the media routes on `router`. `ref` is the zod shape that names the
- * key (provider id, or purchased key/id); `resolve` turns it into an adapter.
+ * key (the provider id); `resolve` turns it into an adapter.
  */
 export function mountMediaRoutes(router: Router, ref: z.ZodRawShape, resolve: Resolve) {
   const refSchema = z.object(ref);

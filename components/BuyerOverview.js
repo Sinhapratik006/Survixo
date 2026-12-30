@@ -30,8 +30,7 @@ export default function BuyerOverview() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Buyer</h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 max-w-2xl">
-            Call open-weights models served by independent GPU owners with one ApiTradeX key, or buy an API key from a
-            seller below.
+            Call open-weights models served by independent GPU owners with one ApiTradeX key.
           </p>
         </div>
         <div className="text-right">

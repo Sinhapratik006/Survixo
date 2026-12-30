@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createApiKey, createDemoSeller, prisma, resetDatabase, seedModels, signUp, v1, type Client } from './helpers.js';
 
 const MODEL = 'llama-3.1-8b-instruct';
-const CHECK = '/api/playground/purchased/api-key';
+const CHECK = '/api/playground/api-key';
 const chat = { model: MODEL, messages: [{ role: 'user', content: 'Hello' }], max_tokens: 32 };
 let user: Client;
 let stranger: Client;
@@ -60,6 +60,25 @@ describe('own nxv_ keys in the Playground', () => {
       expect(res.status).toBe(403);
       expect(res.body.error.code).toBe('invalid_api_key');
     }
+  });
+
+  it('explains that the shortened key from the keys page cannot be used', async () => {
+    const key = await createApiKey(user);
+    const res = await user.post(CHECK, { key: `${key.secret.slice(0, 10)}…${key.secret.slice(-4)}` });
+    expect(res.status).toBe(403);
+    expect(res.body.error.message).toMatch(/not a complete API key/);
+  });
+
+  it('shows the usage of one key, for /v1 and the Playground together', async () => {
+    const key = await createApiKey(user, { name: 'measured' });
+    expect((await v1(key.secret).post('/v1/chat/completions', chat)).status).toBe(200);
+    expect((await user.post(`${CHECK}/${key.id}/chat`, chat)).status).toBe(200);
+    const summary = (await user.get(`/api/usage/summary?days=30&apiKeyId=${key.id}`)).body;
+    expect(summary.totals).toMatchObject({ requests: 2, failures: 0 });
+    expect(summary.totals.costUsd).toBeGreaterThan(0);
+    expect(summary.byKey).toMatchObject([{ apiKeyId: key.id, name: 'measured', requests: 2 }]);
+    const list = (await user.get(`/api/usage/requests?apiKeyId=${key.id}`)).body.data;
+    expect(list.map((r: { source: string }) => r.source).sort()).toEqual(['API', 'PLAYGROUND']);
   });
 
   it('stops working once the key is revoked', async () => {

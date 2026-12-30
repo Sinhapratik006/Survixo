@@ -67,8 +67,8 @@ export default function LegalPage() {
                     <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                       Sellers serve open-weights models on hardware they own or control, set their own prices per
                       million tokens, and earn the price of each successful request minus the platform fee. Sellers must
-                      have the right to serve the models they offer under those models&rsquo; licenses. Sellers who list
-                      API keys earn the share shown when they list. Sellers can request a payout of their earned balance
+                      have the right to serve the models they offer under those models&rsquo; licenses. Sellers may not
+                      resell or pass on access to another provider&rsquo;s API. Sellers can request a payout of their earned balance
                       at any time once it reaches $25; the amount is reserved immediately and paid in a weekly batch
                       every Friday (UTC).
                     </p>
@@ -82,13 +82,10 @@ export default function LegalPage() {
                     4
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Marketplace Purchases</h3>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">API Key Resale</h3>
                     <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Each marketplace listing is one seller&rsquo;s API key and can be bought once. After payment is
-                      confirmed, whether by card, USDC or order-number verification by our team, the buyer gets a
-                      playground key that works only in the ApiTradeX AI Playground; the seller&rsquo;s API key itself is
-                      never disclosed to the buyer. If a key is sold to another buyer before your payment is confirmed,
-                      we refund you.
+                      Buying, selling, sharing or reselling API keys or accounts of other AI providers is not allowed on
+                      ApiTradeX. ApiTradeX keys are for use by the account they were issued to.
                     </p>
                   </div>
                 </div>

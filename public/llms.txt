@@ -1,18 +1,16 @@
 # ApiTradeX
 
-> ApiTradeX is two marketplaces in one. An open inference marketplace: independent GPU owners and developers host open-weights models (Llama, Mistral, Qwen, DeepSeek, Gemma, Phi and more) on their own hardware, and developers call them through one OpenAI-compatible API, routed to the cheapest healthy offer. And an API key marketplace: sellers list AI model API keys below face value, and each key sells to one buyer.
+> ApiTradeX is an open inference marketplace: independent GPU owners and developers host open-weights models (Llama, Mistral, Qwen, DeepSeek, Gemma, Phi and more) on their own hardware, and developers call them through one OpenAI-compatible API, routed to the cheapest healthy offer.
 
 Key facts:
 - OpenAI-compatible: point any OpenAI SDK at the ApiTradeX base URL and use an ApiTradeX API key; chat completions, streaming and tool calls work as-is.
 - Routing: the router picks the cheapest seller offer that passes health checks; a failing seller is skipped and failed attempts are never billed.
 - Selling inference: connect your own OpenAI-compatible server (vLLM, Ollama, llama.cpp, TGI, LM Studio), set input and output prices per million tokens, pass an automated test and go live. Setup guide: https://www.apitradex.com/sell-inference
-- API key listings: each listing is one seller's key, priced at 45% of the face value of its credit and checked live before listing. Buyers pay USDT on Solana and enter their Order No.; once the ApiTradeX team verifies the payment they get a playground key that works only in the ApiTradeX AI Playground; the seller's real key is never shown. Sellers earn 32%.
 - Payouts: weekly every Friday (UTC), minimum $25.
 
 ## Pages
 
-- [Home](https://www.apitradex.com/): Overview of the API, the marketplaces and selling, plus FAQ.
-- [API key marketplace](https://www.apitradex.com/marketplace): API keys listed by sellers.
+- [Home](https://www.apitradex.com/): Overview of the API and selling inference, plus FAQ.
 - [Models and prices](https://www.apitradex.com/models): Open-weights models with the cheapest live offer and the discount versus the provider's list price.
 - [Documentation](https://www.apitradex.com/docs): Quickstart, authentication, routing, budget guards, error codes and the seller guide.
 

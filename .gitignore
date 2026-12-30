@@ -20,3 +20,6 @@ out/
 
 # TypeScript incremental build info (per-machine cache)
 *.tsbuildinfo
+
+# Internal reports with customer details
+reports/

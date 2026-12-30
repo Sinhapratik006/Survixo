@@ -12,6 +12,8 @@ const { secretBytes } = vi.hoisted(() => {
   process.env.DODO_PAYMENTS_BASE_URL = 'https://live.dodopayments.com';
   process.env.DODO_PAYMENTS_API_KEY = 'fake-key';
   process.env.DODO_PAYMENTS_PRODUCT_ID = 'pdt_fake';
+  // Empty, not deleted: real product ids in a local .env would fill them in again.
+  for (const n of [10, 25, 50, 100]) process.env[`DODO_PAYMENTS_PRODUCT_ID_${n}`] = '';
   process.env.DODO_PAYMENTS_WEBHOOK_KEY = `whsec_${secretBytes.toString('base64')}`;
   return { secretBytes };
 });

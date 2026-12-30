@@ -117,7 +117,7 @@ export default function ModelsPage() {
           <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 mb-8">
             <div className="flex items-center gap-2">
               <Globe className="h-5 w-5 text-slate-600 dark:text-slate-300" />
-              <h1 className="text-h1 text-slate-900 dark:text-white mb-1">Model marketplace</h1>
+              <h1 className="text-h1 text-slate-900 dark:text-white mb-1">Models & prices</h1>
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-300">
               {total} model{total !== 1 ? 's' : ''} · open offers from independent sellers
@@ -224,7 +224,7 @@ export default function ModelsPage() {
                 <tbody className="divide-y divide-slate-100 dark:divide-navy-700">
                   {loading ? (
                     <tr>
-                      <td colSpan={7} className="px-6 py-16 text-center text-slate-500">Loading marketplace…</td>
+                      <td colSpan={7} className="px-6 py-16 text-center text-slate-500">Loading models…</td>
                     </tr>
                   ) : models.length === 0 ? (
                     <tr>

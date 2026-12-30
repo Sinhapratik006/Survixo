@@ -16,7 +16,6 @@ describe('isPublicPath', () => {
       '/docs',
       '/legal',
       '/models',
-      '/marketplace',
       '/market/[id]', // public model detail
     ];
     for (const p of publicPaths) {
@@ -30,10 +29,9 @@ describe('isPublicPath', () => {
       '/app',
       '/app/keys',
       '/app/usage',
-      '/buyer/marketplace', // orders + checkout live behind requireOrg()
+      '/buyer',
       '/seller/dashboard',
-      '/seller/create',
-      '/seller/listing/[id]',
+      '/seller/payouts',
     ];
     for (const p of gatedPaths) {
       expect(isPublicPath(p), `${p} should be gated`).toBe(false);
@@ -41,10 +39,9 @@ describe('isPublicPath', () => {
   });
 
   it('keeps similar-looking routes apart', () => {
-    // `/market` prefix must cover its own subroutes without swallowing the
-    // storefront, and `/` must not make every path public.
+    // `/market` prefix must cover its own subroutes only, and `/` must not make every path public.
     expect(isPublicPath('/market/[id]')).toBe(true);
-    expect(isPublicPath('/marketplace')).toBe(true);
+    expect(isPublicPath('/marketplace')).toBe(false);
     expect(isPublicPath('/markets')).toBe(false);
     expect(isPublicPath('/marketing')).toBe(false);
     expect(isPublicPath('/dashboard')).toBe(false);

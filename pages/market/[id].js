@@ -65,7 +65,7 @@ export default function MarketDetailPage() {
         <div className="container-page">
           <nav className="flex items-center gap-1 text-xs mb-6">
             <Button variant="ghost" size="sm" asChild onClick={() => router.back()}>
-              <span className="flex items-center gap-1">← Marketplace</span>
+              <span className="flex items-center gap-1">← Models</span>
             </Button>
             <span className="text-slate-400">/</span>
             <span className="text-slate-600 dark:text-slate-300 font-medium">{model.name}</span>

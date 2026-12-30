@@ -6,7 +6,6 @@ const columns = [
   {
     title: 'Product',
     links: [
-      { name: 'Marketplace', href: '/marketplace' },
       { name: 'Models & prices', href: '/models' },
       { name: 'Playground', href: '/app/playground' },
     ],
@@ -17,7 +16,7 @@ const columns = [
       { name: 'API docs', href: '/docs' },
       { name: 'API keys', href: '/app/keys' },
       { name: 'Usage', href: '/app/usage' },
-      { name: 'Buyer dashboard', href: '/buyer/marketplace' },
+      { name: 'Buyer dashboard', href: '/buyer' },
     ],
   },
   {
@@ -25,7 +24,6 @@ const columns = [
     links: [
       { name: 'Sell your GPU', href: '/sell-inference' },
       { name: 'Seller dashboard', href: '/seller/dashboard' },
-      { name: 'Create listing', href: '/seller/create' },
       { name: 'Payouts', href: '/seller/payouts' },
     ],
   },
@@ -53,7 +51,7 @@ export default function Footer() {
           <div className="col-span-2 md:col-span-1">
             <Logo className="text-[15px]" size={24} />
             <p className="mt-4 font-mono text-[12.5px] leading-relaxed text-ink-muted max-w-[220px]">
-              Buy and sell AI model API keys, and call open-weights models served by independent GPUs through one API.
+              Open-weights models served by independent GPUs through one API.
             </p>
             <a href="mailto:founders@apitradex.com" className="mt-4 block font-mono text-[12px] text-ink-2 hover:text-ink transition-colors">founders@apitradex.com</a>
             <a

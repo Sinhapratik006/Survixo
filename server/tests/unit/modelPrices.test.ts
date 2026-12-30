@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { estimateCostMicros, modelPrice } from '../../src/lib/modelPrices.js';
-import { orderCreditValueCents } from '../../src/lib/pricing.js';
 
 describe('playground model prices', () => {
   it('matches dated and vendor-prefixed ids to the longest known prefix', () => {
@@ -24,18 +23,5 @@ describe('playground model prices', () => {
     expect(estimateCostMicros('gpt-4o', 1_000_000, 100_000)).toBe(3_500_000n);
     // A single token is never free.
     expect(estimateCostMicros('gpt-4o-mini', 1, 0)).toBe(1n);
-  });
-});
-
-describe('order credit value', () => {
-  it('uses the seller earning, so orders sold at the old 76% rate keep their face value', () => {
-    // $100 sold at 76%: paid $76, seller earned $32.
-    expect(orderCreditValueCents({ amountCents: 7_600, sellerEarningCents: 3_200 })).toBe(10_000);
-    // $100 sold at 45%: paid $45, seller earned $32.
-    expect(orderCreditValueCents({ amountCents: 4_500, sellerEarningCents: 3_200 })).toBe(10_000);
-  });
-
-  it('falls back to the amount paid when no earning was booked', () => {
-    expect(orderCreditValueCents({ amountCents: 4_500, sellerEarningCents: 0 })).toBe(10_000);
   });
 });

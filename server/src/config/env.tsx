@@ -53,8 +53,7 @@ const schema = z
     // demo = labelled, non-monetary credits (development only); off = no balance top-ups.
     // 'stripe' is accepted as 'off' so older deployments still boot after Stripe was removed.
     BILLING_MODE: z.preprocess((v) => (v === 'stripe' ? 'off' : v), z.enum(['demo', 'off']).default('demo')),
-    // Inference revenue share for offer sellers (not marketplace listings —
-    // those use the fixed 32/45 credit split in lib/pricing.tsx).
+    // Platform share of what GPU sellers earn from inference.
     PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(5000).default(500),
     SIGNUP_DEMO_CREDIT_USD: z.coerce.number().min(0).max(100).default(5),
 
@@ -79,9 +78,9 @@ const schema = z
     RUN_WORKERS: bool(true),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
-    // Dodo Payments — buyer checkout for marketplace listings.
+    // Dodo Payments — card top-ups (Add funds).
     // DODO_PAYMENTS_PRODUCT_ID is a one-time "Pay What You Want" product; each
-    // checkout passes the listing's own price as the amount.
+    // checkout passes the chosen amount.
     DODO_PAYMENTS_BASE_URL: z.string().url().default('https://test.dodopayments.com'),
     DODO_PAYMENTS_API_KEY: z.string().optional(),
     DODO_PAYMENTS_WEBHOOK_KEY: z.string().optional(),
@@ -92,19 +91,9 @@ const schema = z
     DODO_PAYMENTS_PRODUCT_ID_50: z.string().optional(),
     DODO_PAYMENTS_PRODUCT_ID_100: z.string().optional(),
 
-    // On-chain USDC checkout (Base). Buyers pay the platform wallet directly;
-    // the server verifies the transfer over JSON-RPC. No private key is held.
-    CRYPTO_PAYMENTS_RECEIVER: z.preprocess(
-      (v) => (v === '' ? undefined : v),
-      z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'CRYPTO_PAYMENTS_RECEIVER must be a 0x… EVM address').optional(),
-    ),
-    CRYPTO_PAYMENTS_NETWORK: z.enum(['base', 'base-sepolia']).default('base-sepolia'),
-    CRYPTO_PAYMENTS_RPC_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
-    CRYPTO_PAYMENTS_CONFIRMATIONS: z.coerce.number().int().min(1).max(200).default(5),
-    // USDT on Solana, for API balance top-ups. Same wallet as components/ApiKeyPurchases.js.
+    // USDT on Solana, for API balance top-ups.
     SOLANA_USDT_RECEIVER: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/).default('5KTG3LaK18hv9u1qgvchhidnbtaHhBDGopyA6oDW4Sme'),
     SOLANA_RPC_URL: z.string().url().default('https://api.mainnet-beta.solana.com'),
-    CRYPTO_PAYMENTS_QUOTE_MINUTES: z.coerce.number().int().min(5).max(240).default(60),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production') {

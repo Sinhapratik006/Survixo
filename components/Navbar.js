@@ -8,9 +8,8 @@ import { api } from '../lib/api.js';
 import { cn } from './lib/cn.js';
 
 const navLinks = [
-  { name: 'Marketplace', href: '/marketplace' },
   { name: 'Models', href: '/models' },
-  { name: 'Buyer', href: '/buyer/marketplace' },
+  { name: 'Buyer', href: '/buyer' },
   { name: 'Seller', href: '/seller/dashboard' },
   { name: 'Playground', href: '/app/playground' },
   { name: 'Messages', href: '/messages' },

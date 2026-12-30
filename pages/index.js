@@ -27,16 +27,16 @@ const ways = [
   },
   {
     n: '02',
-    title: 'Marketplace',
-    desc: 'Buy access to a seller’s API key and use it in the AI Playground. The real key is never shown.',
-    href: '/marketplace',
-    go: 'Browse keys',
-    vis: 'market',
+    title: 'Playground',
+    desc: 'Chat with any live model in the browser before you write code. Paid from the same balance.',
+    href: '/app/playground',
+    go: 'Open the Playground',
+    vis: 'chat',
   },
   {
     n: '03',
     title: 'Sell',
-    desc: 'List an API key you no longer need, or connect your own GPUs and get paid for every request.',
+    desc: 'Connect a model server running on your own GPUs, set your price and get paid for every request.',
     href: '/sell-inference',
     go: 'Start selling',
     vis: 'sell',
@@ -60,15 +60,11 @@ const enterprise = [
 const faqs = [
   {
     q: 'What is ApiTradeX?',
-    a: 'Two things. An open inference marketplace, where independent GPU owners host open-weights models like Llama, Mistral, Qwen and DeepSeek and you call them through one OpenAI-compatible API. And a marketplace to buy and sell AI model API keys below face value.',
+    a: 'An open inference marketplace, where independent GPU owners host open-weights models like Llama, Mistral, Qwen and DeepSeek and you call them through one OpenAI-compatible API, paid per token from a prepaid balance.',
   },
   {
-    q: 'How do I buy a key?',
-    a: 'Pick a listing and pay USDT on the Solana network to the ApiTradeX wallet shown at checkout, then enter the Order No. from your payment. Once our team verifies it, you get a playground key that works in the AI Playground; the seller’s real key is never shown. Each key sells only once; if another buyer’s payment is verified first, we refund you.',
-  },
-  {
-    q: 'How do I sell a key?',
-    a: 'Create a listing from the seller dashboard with your key and its face value. Every key is checked live before it is listed. It is listed at 45% of face value and you earn 32%. Payouts go out in a weekly batch every Friday once your balance reaches $25.',
+    q: 'Do you sell keys for other AI providers?',
+    a: 'No. ApiTradeX keys work only with the ApiTradeX API, and every model behind it is an open-weights model run by its seller.',
   },
   {
     q: 'Who are the sellers?',
@@ -122,27 +118,14 @@ function WayVisual({ kind }) {
       </pre>
     );
   }
-  if (kind === 'market') {
-    const rows = [
-      ['OpenAI · $100', '$45.00', 'live'],
-      ['Anthropic · $50', '$22.50', 'live'],
-      ['Gemini · $20', '$15.20', 'sold'],
-    ];
+  if (kind === 'chat') {
     return (
-      <div className="p-5 font-mono text-[12.5px]">
-        <div className="lbl text-[10.5px] text-ink-faint grid grid-cols-3 pb-2 border-b border-line">
-          <span>Key · face value</span>
-          <span className="text-right">Price</span>
-          <span className="text-right">Status</span>
+      <div className="h-full flex flex-col justify-center gap-2.5 p-5">
+        <div className="self-end max-w-[84%] px-3 py-2 text-[13px] border border-line-2 bg-[#1a1a1a]">Summarize this ticket in one line.</div>
+        <div className="max-w-[84%] px-3 py-2 text-[13px] border border-line-2 text-ink-2">
+          Customer can&rsquo;t reset their password; the email never arrives.
         </div>
-        {rows.map(([s, p, h], i) => (
-          <div key={s} className="grid grid-cols-3 py-2.5 border-b border-[#1a1a1a] text-ink-2">
-            <span className={i === 0 ? 'text-ink' : ''}>{s}</span>
-            <span className="text-right">{p}</span>
-            <span className={`text-right ${h === 'live' ? 'text-ok' : 'text-brand-500'}`}>{h}</span>
-          </div>
-        ))}
-        <div className="mt-3 text-ink-faint">→ usable in the Playground once payment is verified</div>
+        <div className="font-mono text-[11px] text-ink-faint">Tokens, time and cost shown under every reply</div>
       </div>
     );
   }
@@ -251,7 +234,7 @@ export default function HomePage() {
             <div className="inline-flex border border-line-2 font-mono text-[11px] md:text-xs uppercase tracking-[0.07em]">
               {[
                 ['API', '/docs'],
-                ['Marketplace', '/marketplace'],
+                ['Models', '/models'],
                 ['Sell', '/seller/dashboard'],
               ].map(([label, href], i) => (
                 <Link
@@ -273,14 +256,14 @@ export default function HomePage() {
 
             <p className="lead mt-6 max-w-[520px]">
               GPU owners host open-weights models like Llama, Mistral, Qwen and DeepSeek on their own hardware and
-              sell the capacity, routed to the cheapest healthy offer. Plus a marketplace to buy and sell API keys
-              below face value.
+              sell the capacity, routed to the cheapest healthy offer. You pay per token, and never for a failed
+              request.
             </p>
 
             <div className="mt-[34px] flex flex-wrap gap-3">
               <Button onClick={() => router.push('/signup')}>Get API key →</Button>
-              <Button variant="outline" onClick={() => router.push('/marketplace')}>
-                Open marketplace
+              <Button variant="outline" onClick={() => router.push('/models')}>
+                See models & prices
               </Button>
               <a
                 href="mailto:founders@apitradex.com"
@@ -306,7 +289,7 @@ export default function HomePage() {
               <div className="flex items-center gap-2 mx-1 mb-4 font-mono font-bold text-[13px] tracking-[0.08em]">
                 <LogoMark size={18} /> APITRADEX
               </div>
-              {['Overview', 'Keys', 'Usage', 'Marketplace', 'Billing'].map((s, i) => (
+              {['Overview', 'Keys', 'Usage', 'Models', 'Billing'].map((s, i) => (
                 <span
                   key={s}
                   className={`flex items-center gap-2.5 px-2 py-[7px] text-[13px] ${
@@ -592,7 +575,7 @@ export default function HomePage() {
         <div className="mt-[70px] md:mt-[110px] border border-line-2 bg-[#0a0a0a] p-[26px] md:p-11 flex flex-wrap justify-between items-center gap-[30px]">
           <div>
             <h2 className="text-[30px] md:text-[40px] font-bold tracking-[-0.04em] leading-[1.02]">Run open models for less.</h2>
-            <p className="mt-2 font-mono text-[13.5px] text-ink-muted">Call open-weights models through one API, buy or sell API keys, or sell inference from your own GPUs.</p>
+            <p className="mt-2 font-mono text-[13.5px] text-ink-muted">Call open-weights models through one API, or sell inference from your own GPUs.</p>
           </div>
           <div className="flex flex-wrap gap-3">
             <Button onClick={() => router.push('/models')}>Browse models →</Button>

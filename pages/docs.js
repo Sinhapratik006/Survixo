@@ -43,7 +43,7 @@ const sections = [
   },
   {
     title: 'Seller Guide',
-    desc: 'List an API key you no longer need, or connect your own vLLM, Ollama, llama.cpp or TGI server and earn from every request.',
+    desc: 'Connect your own vLLM, Ollama, llama.cpp or TGI server and earn from every request.',
     icon: Users,
   },
 ];
@@ -58,11 +58,7 @@ const DOCS_ABOUT = {
     { q: 'How do I control spend?', a: 'Every API key can have a hard spend cap and alerts. Usage is debited per token from a prepaid balance, and the Usage page shows tokens, latency and cost per request.' },
     {
       q: 'How much does ApiTradeX cost?',
-      a: 'There is no subscription. For inference you pay per token, at the price each seller sets per million input and output tokens; the Models page shows the cheapest live price for each model and its discount against the provider’s list price. API keys on the marketplace are priced at 45% of the face value of their credit and are paid in USDT on Solana.',
-    },
-    {
-      q: 'How is ApiTradeX different from other API key marketplaces?',
-      a: 'Every key is checked live with its provider before it is listed, and each key sells to one buyer only. The buyer never receives the seller’s real key: they get a playground key that works only in the ApiTradeX AI Playground, and it unlocks once the payment is verified.',
+      a: 'There is no subscription. For inference you pay per token, at the price each seller sets per million input and output tokens; the Models page shows the cheapest live price for each model and its discount against the provider’s list price.',
     },
     {
       q: 'How does it compare with calling a model provider directly?',
@@ -73,7 +69,7 @@ const DOCS_ABOUT = {
 
 /** Plain answer to "what is ApiTradeX?", shown first for readers and answer engines. */
 const SUMMARY =
-  'ApiTradeX is an AI API marketplace. Developers call open-weights models through one OpenAI-compatible API, routed to the cheapest healthy seller, billed per token, with spend caps on every key. You can also buy AI API keys below face value and use them in the AI Playground.';
+  'ApiTradeX is an open inference marketplace. Developers call open-weights models through one OpenAI-compatible API, routed to the cheapest healthy seller, billed per token, with spend caps on every key.';
 
 // FAQPage structured data for answer engines; rendered by <Seo> in _app.js.
 DocsPage.jsonLd = [

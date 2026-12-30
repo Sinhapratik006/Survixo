@@ -33,14 +33,6 @@ const PAYOUT_STATUS_VARIANT = {
   CANCELLED: 'outline',
 };
 
-const ORDER_STATUS_VARIANT = {
-  PAID: 'default',
-  PENDING: 'secondary',
-  FAILED: 'destructive',
-  REFUNDED: 'outline',
-  CANCELLED: 'outline',
-};
-
 function shortDate(value) {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '—';
@@ -53,7 +45,6 @@ export default function SellerPayouts() {
   const [summary, setSummary] = useState(null);
   const [wallet, setWallet] = useState(null);
   const [user, setUser] = useState(null);
-  const [sales, setSales] = useState([]);
   const [payouts, setPayouts] = useState([]);
   const [loadError, setLoadError] = useState('');
 
@@ -96,17 +87,15 @@ export default function SellerPayouts() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     setLoadError('');
-    const [s, w, so, p] = await Promise.allSettled([
+    const [s, w, p] = await Promise.allSettled([
       api.get('/api/marketplace/payout-summary'),
       api.get('/api/marketplace/payout-account'),
-      api.get('/api/marketplace/seller-orders'),
       api.get('/api/sellers/payouts'),
     ]);
     if (s.status === 'fulfilled') setSummary(s.value.data);
     else setLoadError(s.reason?.message || 'Could not load your payout summary.');
     if (w.status === 'fulfilled') setWallet(w.value.data.account);
     else if (w.reason?.status !== 401) setWallet(null);
-    if (so.status === 'fulfilled') setSales(so.value.data.data || []);
     if (p.status === 'fulfilled') setPayouts(p.value.data.data || []);
     setLoading(false);
   }, []);
@@ -204,12 +193,12 @@ export default function SellerPayouts() {
                     Payouts
                   </h2>
                   <p className="text-sm text-slate-500 dark:text-slate-400">
-                    Your 32% cut from API key sales and your earnings from serving inference, paid weekly (Fridays, UTC).
+                    Your earnings from serving inference, paid weekly (Fridays, UTC).
                   </p>
                 </div>
               </div>
               <Button variant="outline" onClick={() => (window.location.href = '/seller/dashboard')}>
-                My listings
+                My servers
               </Button>
             </div>
           </div>
@@ -238,13 +227,13 @@ export default function SellerPayouts() {
               {
                 label: 'Lifetime earnings',
                 value: loading ? '…' : formatUsd(summary?.lifetimeEarningsUsd ?? 0),
-                hint: summary ? `${summary.paidSalesCount} key sale${summary.paidSalesCount === 1 ? '' : 's'} · ${summary.inferenceRequestCount ?? 0} requests served` : '—',
+                hint: summary ? `${summary.inferenceRequestCount ?? 0} requests served` : '—',
                 accent: 'text-emerald-600 dark:text-emerald-400',
               },
               {
                 label: 'Last 7 days',
                 value: loading ? '…' : formatUsd(summary?.last7DaysEarningsUsd ?? 0),
-                hint: summary ? `${summary.last7DaysSalesCount} key sales · ${summary.last7DaysInferenceRequests ?? 0} requests this week` : '—',
+                hint: summary ? `${summary.last7DaysInferenceRequests ?? 0} requests this week` : '—',
                 accent: 'text-slate-900 dark:text-white',
               },
             ].map((stat) => (
@@ -270,7 +259,7 @@ export default function SellerPayouts() {
             <ol className="grid sm:grid-cols-3 gap-4 text-sm text-slate-600 dark:text-slate-300">
               <li className="flex gap-2">
                 <span className="flex-none w-5 h-5 rounded-full bg-brand-100 dark:bg-navy-700 text-brand-700 dark:text-brand-300 text-[11px] font-bold flex items-center justify-center">1</span>
-                <span>A buyer purchases your listing, or your server answers a request. Your share is credited to your seller balance as soon as the payment or request succeeds.</span>
+                <span>Your server answers a request. Your share is credited to your seller balance as soon as the request succeeds.</span>
               </li>
               <li className="flex gap-2">
                 <span className="flex-none w-5 h-5 rounded-full bg-brand-100 dark:bg-navy-700 text-brand-700 dark:text-brand-300 text-[11px] font-bold flex items-center justify-center">2</span>
@@ -435,54 +424,6 @@ export default function SellerPayouts() {
             </div>
           </div>
 
-          {/* ───────── Sales of your listings ───────── */}
-          <div className="bg-white dark:bg-navy-800/50 rounded-xl p-5 sm:p-6 shadow-sm border border-slate-200 dark:border-navy-700">
-            <div className="flex items-center justify-between gap-4 mb-3">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900 dark:text-white">Sales of your listings</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Every buyer purchase and your 32% cut.</p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => (window.location.href = '/marketplace')}>
-                View marketplace
-              </Button>
-            </div>
-            {sales.length === 0 ? (
-              <div className="py-10 text-center">
-                <p className="text-sm text-slate-500 dark:text-slate-400 mb-3">No sales yet — publish a listing and your earnings will show up here.</p>
-                <Button variant="outline" onClick={() => (window.location.href = '/seller/create')}>Create a listing</Button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto -mx-2">
-                <table className="w-full text-sm min-w-[640px]">
-                  <thead>
-                    <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-navy-700">
-                      <th className="py-2 px-2 font-medium">Listing</th>
-                      <th className="py-2 px-2 font-medium">Date</th>
-                      <th className="py-2 px-2 font-medium text-right">Buyer paid</th>
-                      <th className="py-2 px-2 font-medium text-right">Your cut (32%)</th>
-                      <th className="py-2 px-2 font-medium text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-navy-800">
-                    {sales.map((s) => (
-                      <tr key={s.id}>
-                        <td className="py-3 px-2">
-                          <div className="font-medium text-slate-900 dark:text-white max-w-[240px] truncate">{s.listingTitle}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-500">Buyer: {s.buyerOrg}</div>
-                        </td>
-                        <td className="py-3 px-2 text-slate-600 dark:text-slate-300 whitespace-nowrap">{shortDate(s.createdAt)}</td>
-                        <td className="py-3 px-2 text-right tabular-nums text-slate-600 dark:text-slate-300">{formatUsd(Number(s.amountUsd))}</td>
-                        <td className="py-3 px-2 text-right tabular-nums font-semibold text-slate-900 dark:text-white">{formatUsd(Number(s.sellerEarningUsd))}</td>
-                        <td className="py-3 px-2 text-right">
-                          <Badge variant={ORDER_STATUS_VARIANT[s.status] ?? 'outline'}>{s.status}</Badge>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
         </div>
       </div>
 

@@ -135,6 +135,27 @@ export function cleanBaseUrl(raw: string): string {
   return raw.trim().replace(/[.\/\s]+$/, '');
 }
 
+/** Model companies' and API resellers' own APIs. Sellers must run the model themselves, not pass on someone else's key. */
+const PROVIDER_API_DOMAINS = [
+  'openai.com', 'openai.azure.com', 'anthropic.com', 'googleapis.com', 'x.ai', 'mistral.ai', 'cohere.com', 'cohere.ai', 'deepseek.com',
+  'perplexity.ai', 'groq.com', 'openrouter.ai', 'together.xyz', 'together.ai', 'fireworks.ai', 'deepinfra.com', 'parasail.io',
+];
+
+/** Check a model server's address: reachable from here, and not another provider's API. */
+async function checkedBaseUrl(raw: string): Promise<string> {
+  let url: URL;
+  try {
+    url = await validateOutboundUrl(cleanBaseUrl(raw));
+  } catch (err) {
+    if (err instanceof SsrfError) throw badRequest(`Endpoint URL rejected: ${err.message}`, undefined, 'unsafe_url');
+    throw err;
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (PROVIDER_API_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`)))
+    throw badRequest('Reselling another provider’s API is not allowed. Connect a server that runs the model on hardware you own or rent.', undefined, 'provider_api_not_allowed');
+  return url.toString().replace(/\/+$/, '');
+}
+
 async function ownedEndpoint(req: Request, id: string) {
   const e = await prisma.sellerEndpoint.findFirst({ where: { id, orgId: req.org!.id } });
   if (!e) throw notFound('Endpoint not found');
@@ -165,12 +186,7 @@ sellersRouter.post('/endpoints', requirePermission('seller:manage'), async (req,
     if (!body.baseUrl) throw badRequest('baseUrl is required for OpenAI-compatible endpoints');
     // The API key is optional: self-hosted servers (vLLM, Ollama, llama.cpp,
     // TGI) often run without one.
-    try {
-      baseUrl = (await validateOutboundUrl(cleanBaseUrl(body.baseUrl))).toString().replace(/\/+$/, '');
-    } catch (err) {
-      if (err instanceof SsrfError) throw badRequest(`Endpoint URL rejected: ${err.message}`, undefined, 'unsafe_url');
-      throw err;
-    }
+    baseUrl = await checkedBaseUrl(body.baseUrl);
   }
   const count = await prisma.sellerEndpoint.count({ where: { orgId: req.org!.id, status: { not: 'DISABLED' } } });
   if (count >= 20) throw badRequest('At most 20 endpoints per organization');
@@ -198,12 +214,7 @@ sellersRouter.patch('/endpoints/:id', requirePermission('seller:manage'), async 
   if (endpoint.adapter === 'demo' && connectionChanged) throw badRequest('Demo endpoints have no URL or credential');
   let baseUrl = endpoint.baseUrl;
   if (body.baseUrl) {
-    try {
-      baseUrl = (await validateOutboundUrl(cleanBaseUrl(body.baseUrl))).toString().replace(/\/+$/, '');
-    } catch (err) {
-      if (err instanceof SsrfError) throw badRequest(`Endpoint URL rejected: ${err.message}`, undefined, 'unsafe_url');
-      throw err;
-    }
+    baseUrl = await checkedBaseUrl(body.baseUrl);
   }
   await prisma.$transaction(async (tx) => {
     await tx.sellerEndpoint.update({

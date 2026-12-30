@@ -126,10 +126,6 @@ cloudflared tunnel --url http://localhost:${s.port}
               <Button size="lg" variant="outline">Setup guide</Button>
             </a>
           </div>
-          <p className="mt-5 text-[13px] text-ink-muted">
-            Have an unused AI API key instead?{' '}
-            <Link href="/seller/create" className="text-ink underline underline-offset-2">List the key</Link>.
-          </p>
         </div>
       </section>
 

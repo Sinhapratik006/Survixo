@@ -8,7 +8,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Toolti
 import {
   Activity, DollarSign, TrendingUp, Clock, RefreshCw, ExternalLink, Zap, Users,
 } from 'lucide-react';
-import { api, formatUsd, formatTokens, formatPct } from '../lib/api.js';
+import { api, formatUsd, formatBalance, formatTokens, formatPct } from '../lib/api.js';
 const DollarSignIcon = () => (
   <svg className="w-5 h-5 text-slate-600 dark:text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -122,7 +122,7 @@ export default function DashboardPage() {
               </div>
               <div className="flex items-baseline gap-1 mb-3">
                 <span className="text-2xl font-bold text-slate-900 dark:text-white">
-                  {formatUsd(l30.costUsd ?? 0)}
+                  {formatBalance(l30.costUsd ?? 0)}
                 </span>
               </div>
               <div className="h-1 w-full rounded-full bg-slate-100 dark:bg-navy-700 overflow-hidden">
@@ -246,7 +246,7 @@ export default function DashboardPage() {
                             </div>
                           </div>
                           <div className="text-right">
-                            <span className="text-xs font-medium text-slate-900 dark:text-white">${r.costUsd.toFixed(4)}</span>
+                            <span className="text-xs font-medium text-slate-900 dark:text-white">{formatBalance(r.costUsd)}</span>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">

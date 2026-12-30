@@ -14,30 +14,30 @@ const sections = [
       'Sign-in sessions: a session cookie, plus the IP address and browser user agent of each session, so you can stay signed in and we can spot misuse.',
       'API usage: for every request we record which model was asked for, which seller served it, token counts, cost, latency and status. This is what your balance, usage pages and budget guards are built on.',
       'Seller activity: the model servers and offers you connect, their health checks and earnings, and your payout wallet address, name and email.',
-      'Marketplace activity: API key listings you create, purchases and orders, and the order numbers you submit for payment verification.',
+      'Payment records: your top-ups, and records of earlier purchases and sales made through the site.',
       'Messages you send to other users or to our team through the site.',
-      'Security records: an audit log of sensitive actions (for example sign-ins, key changes, payout requests and revealing a purchased key), with the time and IP address.',
+      'Security records: an audit log of sensitive actions (for example sign-ins, key changes and payout requests), with the time and IP address.',
     ],
   },
   {
     title: 'Prompts and responses',
     body: [
       'By default we do not store the content of your prompts or the model’s responses. A workspace owner can choose to keep redacted request payloads for 7 or 30 days for debugging; they are deleted automatically when that period ends, and turning retention off deletes them immediately.',
-      'To answer a request we must send your prompt to the model provider or marketplace seller that serves it. Their handling of that data is governed by their own terms.',
+      'To answer a request we must send your prompt to the seller that serves it, or to the provider whose key you connected. Their handling of that data is governed by their own terms.',
     ],
   },
   {
     title: 'API keys and secrets',
     body: [
-      'Keys for sellers\' model servers, keys you connect for bring-your-own-key use, API keys that sellers list and API keys you buy are encrypted at rest (AES-256-GCM). They are decrypted only to make a request on your behalf, or to show a key to the person who owns or bought it.',
+      'Keys for sellers\' model servers, and provider keys you connect for your own use in the Playground, are encrypted at rest (AES-256-GCM). They are decrypted only to make requests.',
       'Your ApiTradeX platform keys are stored only as keyed hashes, so we cannot show them to you again after they are created.',
     ],
   },
   {
     title: 'Payments',
     body: [
-      'Marketplace purchases are paid in USDT on the Solana network to the ApiTradeX wallet shown at checkout. Blockchain payments are public: the paying wallet address and the transaction are visible to anyone. To verify your payment we store the order number you enter and the one our team records.',
-      'Where card or USDC checkout is offered: card payments are handled by Dodo Payments, and we never receive or store your card number; USDC payments happen on the public Base blockchain.',
+      'You can add funds in USDT on the Solana network, sent to the ApiTradeX wallet shown on the Add funds page. Blockchain payments are public: the paying wallet address and the transaction are visible to anyone. To credit your payment we store the transaction or order ID you enter.',
+      'Card payments are handled by Dodo Payments, and we never receive or store your card number.',
     ],
   },
   {
@@ -50,7 +50,7 @@ const sections = [
   {
     title: 'Who processes your data',
     body: [
-      'We use these services to run ApiTradeX: Vercel (website hosting), Render (API hosting), Neon (database), Google (optional sign-in), Dodo Payments (card payments), our email provider (account emails such as password resets), and the model providers and marketplace sellers that serve your requests. We do not sell your personal data.',
+      'We use these services to run ApiTradeX: Vercel (website hosting), Render (API hosting), Neon (database), Google (optional sign-in), Dodo Payments (card payments), our email provider (account emails such as password resets), and the sellers and model providers that serve your requests. We do not sell your personal data.',
     ],
   },
   {
@@ -87,8 +87,8 @@ export default function PrivacyPage() {
               Last updated: December 2026
             </p>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-8">
-              This page explains what information ApiTradeX collects when you use the website, the API and the
-              marketplace, why we need it, and what you can ask us to do with it.
+              This page explains what information ApiTradeX collects when you use the website and the API,
+              why we need it, and what you can ask us to do with it.
             </p>
 
             <div className="space-y-8">

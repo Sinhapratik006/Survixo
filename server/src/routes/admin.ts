@@ -6,6 +6,7 @@ import { microsToUsd } from '../lib/money.js';
 import { InferenceError } from '../services/inference.js';
 import { runArithmeticBenchmark } from '../services/benchmark.js';
 import { requireAdmin } from '../middleware/org.js';
+import { keyResaleGone } from '../middleware/gone.js';
 import { audit } from '../services/audit.js';
 import { clientIp } from '../services/sessions.js';
 import { parse } from 'zod';
@@ -77,27 +78,15 @@ adminRouter.post('/marketplace/payout-accounts/:id/verify', requireAdmin, async 
   res.json({ account: { id: account.id, orgId: account.orgId, network: account.network, isVerified: account.isVerified } });
 });
 
-// ─────────────────────────── Verified providers ───────────────────────────
+// ─────────────────────────── Sellers ───────────────────────────
 
 /**
- * Organizations, for granting the verified-provider badge (which unlocks
- * key-pool listings). Searches by organization name/slug or an owner's email.
- * Without a search: verified providers and sellers with a custom fee, plus `pending`, the organizations
- * that asked for access (from the seller dashboard) and are not verified yet.
+ * Sellers, for setting an agreed platform fee. Searches by organization
+ * name/slug or a member's email. Without a search: organizations with a model
+ * server connected or a custom fee.
  */
 adminRouter.get('/providers', requireAdmin, async (req, res) => {
   const q = parse(z.object({ q: z.string().trim().max(100).optional() }), req.query).q;
-
-  // Latest access request per organization.
-  const requests = await prisma.auditLog.findMany({
-    where: { action: 'marketplace.provider.requested', orgId: { not: null } },
-    orderBy: { createdAt: 'desc' },
-    take: 500,
-    select: { orgId: true, createdAt: true, metadata: true, actor: { select: { id: true, email: true, name: true } } },
-  });
-  const requestByOrg = new Map<string, (typeof requests)[number]>();
-  for (const r of requests) if (r.orgId && !requestByOrg.has(r.orgId)) requestByOrg.set(r.orgId, r);
-
   const orgs = await prisma.organization.findMany({
     where: q
       ? {
@@ -107,18 +96,17 @@ adminRouter.get('/providers', requireAdmin, async (req, res) => {
             { members: { some: { user: { email: { contains: q, mode: 'insensitive' } } } } },
           ],
         }
-      : { OR: [{ verifiedProvider: true }, { platformFeeBps: { not: null } }, { id: { in: [...requestByOrg.keys()] }, verifiedProvider: false }] },
-    orderBy: [{ verifiedProvider: 'desc' }, { createdAt: 'desc' }],
+      : { OR: [{ endpoints: { some: {} } }, { platformFeeBps: { not: null } }] },
+    orderBy: { createdAt: 'desc' },
     take: 50,
     select: {
       id: true,
       name: true,
       slug: true,
-      verifiedProvider: true,
       platformFeeBps: true,
       createdAt: true,
       members: { where: { role: 'OWNER' }, take: 1, select: { user: { select: { email: true, name: true } } } },
-      _count: { select: { listings: true } },
+      _count: { select: { endpoints: true } },
     },
   });
   res.json({
@@ -127,53 +115,17 @@ adminRouter.get('/providers', requireAdmin, async (req, res) => {
       id: o.id,
       name: o.name,
       slug: o.slug,
-      verifiedProvider: o.verifiedProvider,
       platformFeeBps: o.platformFeeBps,
       ownerEmail: o.members[0]?.user.email ?? null,
       ownerName: o.members[0]?.user.name ?? null,
-      listingCount: o._count.listings,
+      endpointCount: o._count.endpoints,
       createdAt: o.createdAt,
-      request: (() => {
-        const r = requestByOrg.get(o.id);
-        if (!r || o.verifiedProvider) return null;
-        const m = (r.metadata ?? {}) as { company?: string | null; website?: string | null; note?: string | null };
-        return {
-          requestedAt: r.createdAt,
-          userId: r.actor?.id ?? null,
-          email: r.actor?.email ?? null,
-          name: r.actor?.name ?? null,
-          company: m.company ?? null,
-          website: m.website ?? null,
-          note: m.note ?? null,
-        };
-      })(),
     })),
   });
 });
 
-adminRouter.post('/orgs/:id/verified-provider', requireAdmin, async (req, res) => {
-  const body = parse(z.object({ verified: z.boolean() }), req.body);
-  let org;
-  try {
-    org = await prisma.organization.update({ where: { id: String(req.params.id) }, data: { verifiedProvider: body.verified }, select: { id: true, verifiedProvider: true } });
-  } catch (err) {
-    if (err && typeof err === 'object' && 'code' in err && err.code === 'P2025') throw notFound('Organization not found');
-    throw err;
-  }
-  // Removing the badge takes the company's key pools off sale (their keys stay stored).
-  if (!body.verified) {
-    await prisma.marketplaceListing.updateMany({ where: { sellerOrgId: org.id, isPool: true, status: 'ACTIVE' }, data: { status: 'PAUSED' } });
-  }
-  await audit({
-    orgId: org.id,
-    actorUserId: req.auth!.user.id,
-    action: body.verified ? 'admin.provider.verified' : 'admin.provider.unverified',
-    targetType: 'organization',
-    targetId: org.id,
-    ip: clientIp(req),
-  });
-  res.json({ org });
-});
+// The badge only unlocked selling pools of keys.
+adminRouter.post('/orgs/:id/verified-provider', requireAdmin, keyResaleGone);
 
 /** Set a seller's agreed platform fee on inference sales; null returns them to the platform default. */
 adminRouter.post('/orgs/:id/platform-fee', requireAdmin, async (req, res) => {

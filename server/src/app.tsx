@@ -19,7 +19,7 @@ import { dashboardRouter, usageRouter } from './routes/usage.js';
 import { billingRouter } from './routes/billing.js';
 import { routingRouter } from './routes/routing.js';
 import { playgroundRouter } from './routes/playground.js';
-import { purchasedPlaygroundRouter } from './routes/purchasedPlayground.js';
+import { apiKeyPlaygroundRouter } from './routes/apiKeyPlayground.js';
 import { byokRouter } from './routes/byok.js';
 import { sellersRouter } from './routes/sellers.js';
 import { teamsRouter } from './routes/teams.js';
@@ -29,7 +29,7 @@ import { adminRouter } from './routes/admin.js';
 import { messagesRouter } from './routes/messages.js';
 import { v1Router } from './routes/v1.js';
 import { marketplaceRouter, dodoWebhookRouter } from './routes/marketplace.js';
-import { purchasesRouter } from './routes/purchases.js';
+import { keyResaleGone } from './middleware/gone.js';
 
 export function createApp() {
   const app = express();
@@ -145,7 +145,7 @@ export function createApp() {
   authed.use('/billing', billingRouter);
   authed.use('/routing', routingRouter);
   authed.use('/playground/byok', byokRouter);
-  authed.use('/playground/purchased', purchasedPlaygroundRouter);
+  authed.use('/playground/api-key', apiKeyPlaygroundRouter);
   authed.use('/playground', playgroundRouter);
   authed.use('/sellers', sellersRouter);
   authed.use('/orgs', teamsRouter);
@@ -156,7 +156,7 @@ export function createApp() {
   authed.use('/webhooks', webhooksRouter);
   authed.use('/admin', adminRouter);
   authed.use('/messages', messagesRouter);
-  authed.use('/purchases', purchasesRouter);
+  api.use(['/purchases', '/playground/purchased'], keyResaleGone);
   api.use('/marketplace', marketplaceRouter);
   api.use(authed);
   app.use('/api', api);
