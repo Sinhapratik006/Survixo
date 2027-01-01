@@ -128,7 +128,7 @@ All configuration is in environment variables, validated at startup (`server/src
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Enable Google sign-in |
 | `DEMO_MODE` | Enables the synthetic demo adapter and demo offers. **Must be false in production** |
 | `BILLING_MODE` | `demo` (labelled, non-monetary credits, development only) or `off` (no balance top-ups; required in production) |
-| `PLATFORM_FEE_BPS` | Platform fee deducted from seller earnings (500 = 5%) |
+| `PLATFORM_FEE_BPS` | Platform fee deducted from seller earnings (1000 = 10%) |
 | `ALLOW_INSECURE_ENDPOINTS`, `PRIVATE_ENDPOINT_ALLOWLIST` | Narrow, explicit exceptions to SSRF rules (development only) |
 | `ADMIN_EMAILS` | Accounts that get the platform admin role (payout processing, adjustments, incidents) |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | Per-IP limit on sign-in/sign-up (default 10) |

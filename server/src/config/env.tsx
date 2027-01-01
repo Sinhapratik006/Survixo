@@ -54,7 +54,7 @@ const schema = z
     // 'stripe' is accepted as 'off' so older deployments still boot after Stripe was removed.
     BILLING_MODE: z.preprocess((v) => (v === 'stripe' ? 'off' : v), z.enum(['demo', 'off']).default('demo')),
     // Platform share of what GPU sellers earn from inference.
-    PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(5000).default(500),
+    PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(5000).default(1000),
     SIGNUP_DEMO_CREDIT_USD: z.coerce.number().min(0).max(100).default(5),
 
     ALLOW_INSECURE_ENDPOINTS: bool(false),
