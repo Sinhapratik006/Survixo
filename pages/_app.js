@@ -53,7 +53,7 @@ export default function MyApp({ Component, pageProps }) {
   // HTML carries its title/description/robots tags.
   return (
     <>
-      <Seo jsonLd={Component.jsonLd} />
+      <Seo jsonLd={pageProps.jsonLd ?? Component.jsonLd} page={pageProps.seo} />
       {needsGate && authed !== true ? <GateSpinner /> : <Component {...pageProps} />}
       <Analytics />
     </>

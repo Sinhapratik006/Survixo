@@ -2,6 +2,9 @@ import Navbar from '../components/Navbar';
 import PageAbout from '../components/PageAbout';
 import Footer from '../components/Footer';
 import Card from '../components/Card';
+import Link from 'next/link';
+import { CopyButton } from '../components/PlaygroundContent';
+import { faqPageLd } from '../lib/faq.js';
 import Button from '../components/Button';
 import {
   BookOpen,
@@ -73,15 +76,64 @@ const SUMMARY =
 
 // FAQPage structured data for answer engines; rendered by <Seo> in _app.js.
 DocsPage.jsonLd = [
+  faqPageLd(DOCS_ABOUT.items),
+];
+
+const MODEL = 'qwen3.6-35b-a3b';
+
+const EXAMPLES = [
   {
-    '@type': 'FAQPage',
-    mainEntity: DOCS_ABOUT.items.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
+    label: 'Python',
+    code: `# pip install openai
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="https://api.apitradex.com/v1",
+    api_key="YOUR_APITRADEX_KEY",
+)
+
+reply = client.chat.completions.create(
+    model="${MODEL}",
+    messages=[{"role": "user", "content": "Explain tokens in one sentence."}],
+)
+print(reply.choices[0].message.content)`,
+  },
+  {
+    label: 'Node.js',
+    code: `// npm install openai
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "https://api.apitradex.com/v1",
+  apiKey: process.env.APITRADEX_API_KEY,
+});
+
+const reply = await client.chat.completions.create({
+  model: "${MODEL}",
+  messages: [{ role: "user", content: "Explain tokens in one sentence." }],
+});
+console.log(reply.choices[0].message.content);`,
+  },
+  {
+    label: 'curl',
+    code: `curl https://api.apitradex.com/v1/chat/completions \\
+  -H "Authorization: Bearer YOUR_APITRADEX_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "${MODEL}", "messages": [{"role": "user", "content": "Explain tokens in one sentence."}]}'`,
   },
 ];
+
+const ERRORS = [
+  ['400', 'invalid_request', 'A field is missing or has a wrong value. The message names the field.'],
+  ['401', 'invalid_api_key', 'The key is wrong or incomplete. Create a new key if you did not save the full one.'],
+  ['401', 'api_key_revoked', 'The key was revoked. Use another key.'],
+  ['402', 'insufficient_balance', 'Your balance is too low for this request. Add funds or lower max_tokens.'],
+  ['404', 'model_not_found', 'The model id is not in the catalog. Copy the id from the Models page.'],
+  ['409', 'idempotency_conflict', 'The same Idempotency-Key was already used. The request was not run or billed again.'],
+  ['503', 'no_eligible_offer', 'No seller can serve this request right now. Try again later or relax its limits.'],
+];
+
+const DOC_LINK = 'text-ink underline underline-offset-2';
 
 export default function DocsPage() {
   return (
@@ -100,6 +152,48 @@ export default function DocsPage() {
               <p className="mt-3 text-base text-slate-500 dark:text-slate-400 leading-relaxed">
                 Below: guides, API references and integration help, plus answers on pricing and how ApiTradeX compares.
               </p>
+            </div>
+          </div>
+
+          <div id="quickstart" className="max-w-3xl mb-14 scroll-mt-24">
+            <h2 className="text-2xl font-bold text-ink mb-4">Quickstart: use the OpenAI SDK with open models</h2>
+            <ol className="list-decimal pl-5 space-y-2 mb-6 text-[15px] leading-relaxed text-ink-2">
+              <li><Link href="/signup" className={DOC_LINK}>Create an account</Link> and add funds. The smallest top-up is $5.</li>
+              <li>Create a key on the <Link href="/app/keys" className={DOC_LINK}>API keys page</Link> and save it. It is shown only once.</li>
+              <li>Set the base URL to <code className="font-mono text-[13px]">https://api.apitradex.com/v1</code> and use a model id from the <Link href="/models" className={DOC_LINK}>Models page</Link>.</li>
+            </ol>
+            <div className="space-y-6">
+              {EXAMPLES.map((e) => (
+                <div key={e.label}>
+                  <h3 className="text-[15px] font-semibold text-ink mb-2">{e.label}</h3>
+                  <div className="relative border border-line-2 bg-[#070707]">
+                    <div className="absolute right-3 top-3"><CopyButton text={e.code} /></div>
+                    <pre className="px-5 py-4 pr-20 font-mono text-[12.5px] leading-[1.75] text-[#cfcfcb] whitespace-pre overflow-x-auto">{e.code}</pre>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div id="errors" className="max-w-3xl mb-14 scroll-mt-24">
+            <h2 className="text-2xl font-bold text-ink mb-4">Common API errors</h2>
+            <div className="overflow-x-auto border border-line-2">
+              <table className="w-full text-left text-[14px]">
+                <thead>
+                  <tr className="border-b border-line-2 text-ink">
+                    {['Status', 'Code', 'What to do'].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}
+                  </tr>
+                </thead>
+                <tbody className="text-ink-2">
+                  {ERRORS.map(([status, code, fix]) => (
+                    <tr key={code} className="border-b border-line last:border-b-0">
+                      <td className="px-4 py-3 font-mono">{status}</td>
+                      <td className="px-4 py-3 font-mono text-[13px]">{code}</td>
+                      <td className="px-4 py-3">{fix}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
 

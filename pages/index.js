@@ -7,6 +7,7 @@ import Button from '../components/Button';
 import ModelSlider from '../components/ModelSlider';
 import { LogoMark } from '../components/Logo';
 import { api, formatUsd } from '../lib/api.js';
+import { getPublicModels, REVALIDATE } from '../lib/publicModels.js';
 
 const blend = (input, output) => input * 0.75 + output * 0.25;
 
@@ -60,7 +61,7 @@ const enterprise = [
 const faqs = [
   {
     q: 'What is ApiTradeX?',
-    a: 'An open inference marketplace, where independent GPU owners host open-weights models like Llama, Mistral, Qwen and DeepSeek and you call them through one OpenAI-compatible API, paid per token from a prepaid balance.',
+    a: 'An open inference marketplace, where independent GPU owners host open-weights models and you call them through one OpenAI-compatible API, paid per token from a prepaid balance.',
   },
   {
     q: 'Do you sell keys for other AI providers?',
@@ -76,7 +77,7 @@ const faqs = [
   },
   {
     q: 'How do I sell inference?',
-    a: 'Run a model with vLLM, Ollama, llama.cpp, TGI or LM Studio, connect the server from the Sell inference page, set input and output prices per million tokens, pass the test and go live. You keep most of each request’s price; payouts go out weekly every Friday once your balance reaches $25.',
+    a: 'Run a model with vLLM, Ollama, llama.cpp, TGI or LM Studio, connect the server from the Sell inference page, set input and output prices per million tokens, pass the test and go live. You keep 90% of each request’s price; payouts go out weekly every Friday once your balance reaches $25.',
   },
   {
     q: 'Is it really OpenAI-compatible?',
@@ -114,7 +115,7 @@ function WayVisual({ kind }) {
         <span className="text-ink-faint"># drop-in for the OpenAI SDK</span>
         {'\n'}
         <span className="text-white">from</span> openai <span className="text-white">import</span> OpenAI
-        {'\n\n'}client = OpenAI({'\n'}  base_url=<span className="text-[#f0a77f]">"https://api.apitradex.com/v1"</span>,{'\n'}  api_key=<span className="text-[#f0a77f]">"nxv_..."</span>,{'\n'}){'\n'}client.chat.completions.create({'\n'}  model=<span className="text-[#f0a77f]">"llama-3.3-70b-instruct"</span>, messages=[...]{'\n'})
+        {'\n\n'}client = OpenAI({'\n'}  base_url=<span className="text-[#f0a77f]">"https://api.apitradex.com/v1"</span>,{'\n'}  api_key=<span className="text-[#f0a77f]">"nxv_..."</span>,{'\n'}){'\n'}client.chat.completions.create({'\n'}  model=<span className="text-[#f0a77f]">"qwen3.6-35b-a3b"</span>, messages=[...]{'\n'})
       </pre>
     );
   }
@@ -155,16 +156,20 @@ HomePage.jsonLd = [
   },
 ];
 
-export default function HomePage() {
+export async function getStaticProps() {
+  const { models } = await getPublicModels();
+  return { props: { initialModels: models }, ...REVALIDATE };
+}
+
+export default function HomePage({ initialModels = [] }) {
   const router = useRouter();
-  const [models, setModels] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [models, setModels] = useState(initialModels);
+  const [loading, setLoading] = useState(initialModels.length === 0);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
-        setLoading(true);
         const first = await api.get('/api/models', { query: {} });
         const data = first.data.data || [];
         const total = first.data.total || 0;
@@ -569,6 +574,9 @@ export default function HomePage() {
               </details>
             ))}
           </div>
+          <p className="mt-5 font-mono text-[13px] text-ink-muted">
+            More about tokens, prices and GPUs: <Link href="/faq" className="text-ink underline underline-offset-2">read the full FAQ</Link>
+          </p>
         </section>
 
         {/* ── CTA ── */}

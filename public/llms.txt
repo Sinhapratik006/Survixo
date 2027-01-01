@@ -1,18 +1,22 @@
 # ApiTradeX
 
-> ApiTradeX is an open inference marketplace: independent GPU owners and developers host open-weights models (Llama, Mistral, Qwen, DeepSeek, Gemma, Phi and more) on their own hardware, and developers call them through one OpenAI-compatible API, routed to the cheapest healthy offer.
+> ApiTradeX is an open inference marketplace: independent sellers run open-weights models on their own servers, and developers call them through one OpenAI-compatible API, routed to the cheapest healthy offer.
 
 Key facts:
-- OpenAI-compatible: point any OpenAI SDK at the ApiTradeX base URL and use an ApiTradeX API key; chat completions, streaming and tool calls work as-is.
+- OpenAI-compatible: point any OpenAI SDK at https://api.apitradex.com/v1 and use an ApiTradeX API key; chat completions, streaming and tool calls work as-is.
 - Routing: the router picks the cheapest seller offer that passes health checks; a failing seller is skipped and failed attempts are never billed.
 - Selling inference: connect your own OpenAI-compatible server (vLLM, Ollama, llama.cpp, TGI, LM Studio), set input and output prices per million tokens, pass an automated test and go live. Setup guide: https://www.apitradex.com/sell-inference
+- Current models and prices are on https://www.apitradex.com/models; the list changes as sellers add and remove offers.
+- Billing: prepaid and per token, no subscription, smallest top-up $5 (card or USDT on Solana).
+- Seller fee: 10% of each successful request; the seller keeps 90%.
 - Payouts: weekly every Friday (UTC), minimum $25.
 
 ## Pages
 
 - [Home](https://www.apitradex.com/): Overview of the API and selling inference, plus FAQ.
-- [Models and prices](https://www.apitradex.com/models): Open-weights models with the cheapest live offer and the discount versus the provider's list price.
-- [Documentation](https://www.apitradex.com/docs): Quickstart, authentication, routing, budget guards, error codes and the seller guide.
+- [FAQ](https://www.apitradex.com/faq): LLM APIs, token pricing, VRAM needs and earning from a GPU.
+- [Models and prices](https://www.apitradex.com/models): Open-weights models with the cheapest live offer, context window and number of offers.
+- [Documentation](https://www.apitradex.com/docs): Quickstart code for Python, Node.js and curl, error codes, routing and spend limits.
 
 ## Contact
 

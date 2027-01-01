@@ -9,6 +9,7 @@ import Card from '../components/Card';
 import { cn } from '../components/lib/cn.js';
 import { Search, Filter, ArrowRight, Globe, Bot, ShieldCheck, Clock, TrendingUp } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { getPublicModels, REVALIDATE } from '../lib/publicModels.js';
 
 const sortLabels = {
   price: 'Cheapest first',
@@ -22,7 +23,7 @@ const sortLabels = {
 
 const MODELS_ABOUT = {
   "title": "How model pricing works on ApiTradeX",
-  "intro": "This page lists the open-weights models available through the ApiTradeX API, together with the cheapest live offer from independent GPU owners. Prices are shown per million tokens, separately for input and output, next to the provider’s official list price so you can see the discount at a glance.",
+  "intro": "This page lists the open-weights models available through the ApiTradeX API, together with the cheapest live offer from independent GPU owners. Prices are shown per million tokens, separately for input and output, next to the provider’s official list price when one is available.",
   "items": [
     {
       "q": "Where do the prices come from?",
@@ -43,7 +44,12 @@ const MODELS_ABOUT = {
   ]
 };
 
-export default function ModelsPage() {
+export async function getStaticProps() {
+  const { models } = await getPublicModels();
+  return { props: { initialModels: models }, ...REVALIDATE };
+}
+
+export default function ModelsPage({ initialModels = [] }) {
   const [query, setQuery] = useState('');
   const [providerFilter, setProviderFilter] = useState('');
   const [sort, setSort] = useState('popularity');
@@ -52,15 +58,18 @@ export default function ModelsPage() {
   const [capability, setCapability] = useState('');
   const [available, setAvailable] = useState('');
 
-  const [models, setModels] = useState([]);
-  const [total, setTotal] = useState(0);
+  const [models, setModels] = useState(initialModels);
+  const [total, setTotal] = useState(initialModels.length);
   const [providers, setProviders] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(initialModels.length === 0);
 
   const capabilities = ['chat', 'vision', 'tools', 'streaming', 'json_mode'];
 
-  const fetchData = async () => {
-    setLoading(true);
+  // `first`: the page already shows the prerendered models, so refresh them quietly
+  // and keep them if the API does not answer (crawlers cannot reach it).
+  const fetchData = async ({ first = false } = {}) => {
+    const keep = first && initialModels.length > 0;
+    if (!keep) setLoading(true);
     try {
       const params = {};
       if (query) params.search = query;
@@ -80,6 +89,7 @@ export default function ModelsPage() {
       setProviders(pRes.data.data || []);
     } catch (e) {
       console.error(e);
+      if (keep) return;
       setModels([]);
       setTotal(0);
       setProviders([]);
@@ -89,7 +99,7 @@ export default function ModelsPage() {
   };
 
   useEffect(() => {
-    void fetchData();
+    void fetchData({ first: true });
   }, []);
 
   const blend = (input, output) => input * 0.75 + output * 0.25;
@@ -244,7 +254,7 @@ export default function ModelsPage() {
                                 {m.provider.name.charAt(0)}
                               </div>
                               <div>
-                                <div className="font-medium text-slate-900 dark:text-white">{m.name}</div>
+                                <Link href={`/market/${m.id}`} className="font-medium text-slate-900 dark:text-white hover:underline">{m.name}</Link>
                                 <div className="text-xs text-slate-500 dark:text-slate-400">{m.id}</div>
                               </div>
                             </div>

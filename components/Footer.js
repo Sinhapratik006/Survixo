@@ -14,6 +14,7 @@ const columns = [
     title: 'Build',
     links: [
       { name: 'API docs', href: '/docs' },
+      { name: 'FAQ', href: '/faq' },
       { name: 'API keys', href: '/app/keys' },
       { name: 'Usage', href: '/app/usage' },
       { name: 'Buyer dashboard', href: '/buyer' },

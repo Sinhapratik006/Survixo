@@ -14,9 +14,11 @@ describe('isPublicPath', () => {
       '/login',
       '/signup',
       '/docs',
+      '/faq',
       '/legal',
       '/models',
       '/market/[id]', // public model detail
+      '/market/view',
     ];
     for (const p of publicPaths) {
       expect(isPublicPath(p), `${p} should be public`).toBe(true);

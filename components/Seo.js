@@ -5,16 +5,17 @@ import { SITE_URL, SITE_NAME, DEFAULT_IMAGE, LAST_UPDATED, ORGANIZATION_LD, X_HA
 /**
  * Site-wide <head>: title, description, canonical, robots, Open Graph and
  * JSON-LD. Rendered once from `_app.js`. Pages can pass extra JSON-LD nodes
- * through `jsonLd` (e.g. the home page's FAQPage).
+ * through `jsonLd` (e.g. the home page's FAQPage), and prerendered dynamic pages
+ * pass `page` ({ title, description, path }) to replace the per-route defaults.
  */
-export default function Seo({ jsonLd = [] }) {
+export default function Seo({ jsonLd = [], page }) {
   const router = useRouter();
-  const meta = routeMeta(router.pathname);
+  const meta = { ...routeMeta(router.pathname), ...page };
 
   // Dynamic routes are prerendered with the pattern ("/market/[id]") as the
   // path; only emit a canonical once the real path is known.
   const isDynamic = router.pathname.includes('[');
-  const path = isDynamic && !router.isReady ? null : router.asPath.split(/[?#]/)[0];
+  const path = meta.path ?? (!meta.index || (isDynamic && !router.isReady) ? null : router.asPath.split(/[?#]/)[0]);
   const canonical = path ? `${SITE_URL}${path === '/' ? '/' : path.replace(/\/$/, '')}` : null;
 
   const graph = meta.index
@@ -36,7 +37,7 @@ export default function Seo({ jsonLd = [] }) {
           author: { '@id': `${SITE_URL}/#organization` },
           publisher: { '@id': `${SITE_URL}/#organization` },
           datePublished: '2026-01-01',
-          dateModified: LAST_UPDATED,
+          dateModified: meta.updated ?? LAST_UPDATED,
         },
         ...jsonLd,
       ]
@@ -47,7 +48,7 @@ export default function Seo({ jsonLd = [] }) {
       <title>{meta.title}</title>
       <meta name="description" content={meta.description} />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
-      <meta name="robots" content={meta.index ? 'index, follow' : 'noindex, nofollow'} />
+      <meta name="robots" content={meta.index ? 'index, follow, max-snippet:-1, max-image-preview:large' : 'noindex, nofollow'} />
       {canonical && <link rel="canonical" href={canonical} />}
 
       <meta property="og:site_name" content={SITE_NAME} />
